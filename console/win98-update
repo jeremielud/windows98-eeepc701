@@ -11,7 +11,8 @@ cd "$T"
 have=$(cat $W/version 2>/dev/null || echo none)
 if [ "${1:-}" = back ]; then
 	[ -f $OLD ] || { echo "no version before $have is kept"; exit 1; }
-	tar -xzf $OLD -C /; echo "back from $have to $(cat $W/version)"; exit 0
+	tar -tzf $OLD >/dev/null	# whole?
+	rm -rf $W; tar -xzpf $OLD -C /; echo "back from $have to $(cat $W/version 2>/dev/null || echo 'a version without a number')"; exit 0
 fi
 ftp -V -o version "$R/version"
 new=$(cat version)
