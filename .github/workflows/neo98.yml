@@ -19,7 +19,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Is there a new version of Neo98?
         id: version
         run: |
@@ -31,7 +31,7 @@ jobs:
           if [ "$newest" != "$have" ] || [ "${{ github.event_name }}" != schedule ]; then echo "go=1" >> "$GITHUB_OUTPUT"; fi
       - name: Compilers
         if: steps.version.outputs.go
-        run: sudo apt-get update -q && sudo apt-get install -qy clang-19 lld-19 llvm-19 python3
+        run: sudo apt-get update -q && sudo apt-get install -qy clang-19 lld-19 llvm-19 python3 python3-pil
       - name: The system libraries of NetBSD
         if: steps.version.outputs.go
         run: |

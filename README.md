@@ -115,7 +115,7 @@ and only then starts Windows. It refuses to run from a network login, and it bri
 
 ## Building
 
-On Linux, with clang, lld and llvm 19 and Python 3. Unpack the `base` and `comp` sets of NetBSD 11.1/i386 in `sysroot/`. Then:
+On Linux, with clang, lld and llvm 19, Python 3 and Pillow. Unpack the `base` and `comp` sets of NetBSD 11.1/i386 in `sysroot/`. Then:
 
 ```sh
 ./prepare.sh                # Neo98 at the version in port/NEO98, with the port, in neo98/
