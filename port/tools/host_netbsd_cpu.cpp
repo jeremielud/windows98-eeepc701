@@ -202,6 +202,7 @@ struct Arena
     unsigned long long value[8192] = {}, native[8192] = {};
     bool valid[8192] = {};
     unsigned dirty_begin = 8192, dirty_end = 0, gdt_end = 4096;
+    unsigned ldt_end = 0;       // no slot of the LDT is valid from here on
 
     void Set(unsigned slot, unsigned long long desc)
     {
@@ -308,6 +309,12 @@ class NetbsdCpu final : public Cpu
     std::vector<Shared> shared, state_shared;
     unsigned long long ldt_snapshot[4096] = {};
     unsigned ldt_snapshot_base = ~0u, ldt_snapshot_count = 0;
+    unsigned ldt_used = 0;  // no descriptor of the snapshot is valid from here on
+    bool ldt_whole = true;  // something may have been written anywhere in the table
+    void LdtTouched(unsigned address, unsigned size)
+    {
+        if (state.ldtr.base && address <= state.ldtr.base + state.ldtr.limit && uint64_t(address) + size > state.ldtr.base) ldt_whole = true;
+    }
     NativeContext state;
     std::atomic<bool> requested{false};
     Frame *frame = nullptr;
@@ -1229,6 +1236,7 @@ class NetbsdCpu final : public Cpu
         if (!(desc & (1ull << 44))) return ~0u;
         if (!arena.valid[slot] || arena.value[slot] != desc) arena.Set(slot, desc);
         if (slot >= 4096 && slot >= arena.gdt_end) arena.gdt_end = slot + 1;
+        if (slot < 4096 && slot >= arena.ldt_end) arena.ldt_end = slot + 1;
         return slot * 8 + 7;
     }
     // As DirectCpu::SyncGdt and SyncLdt of the Linux engine.
@@ -1242,21 +1250,36 @@ class NetbsdCpu final : public Cpu
             if (Descriptor(selector) != arena.value[slot] && (!state.gdtr.base || Selector(selector, false) == ~0u)) arena.Clear(slot);
         }
     }
-    void SyncLdt(bool changed)
+    // The table and its snapshot are as large as the first cache of a Pentium M, and this runs at every entry. So only the
+    // part in use is compared. What the host writes beyond it is known (Write, HostPointer); what a program writes
+    // there itself is found when the use of the new selector faults (Run). True: a descriptor changed.
+    bool SyncLdt(bool changed, bool whole = false)
     {
-        if (!state.ldtr.base) return;
+        if (!state.ldtr.base) return false;
         auto &arena = TheArena();
         const unsigned count = std::min(4096u, (state.ldtr.limit + 1) / 8);
+        whole |= ldt_whole;
         const auto *table = static_cast<const unsigned char *>(HostPointer(state.ldtr.base, count * 8));
-        if (!changed && table && ldt_snapshot_base == state.ldtr.base && ldt_snapshot_count == count && !memcmp(ldt_snapshot, table, count * 8)) return;
-        for (unsigned index = 0; index < 4096; ++index)
+        ldt_whole = !table;
+        const bool same_table = table && ldt_snapshot_base == state.ldtr.base && ldt_snapshot_count == count;
+        const bool same = same_table && !memcmp(ldt_snapshot, table, (whole ? count : ldt_used) * 8);
+        if (same && !changed) return false;
+        if (!same)
         {
-            const auto desc = index < count ? Descriptor(index * 8 + 7) : 0;
-            if (!(desc & (1ull << 47)) || !(desc & (1ull << 44))) arena.Clear(index);
+            if (table) memcpy(ldt_snapshot, table, count * 8);
+            else for (unsigned index = 0; index < count; ++index) ldt_snapshot[index] = Descriptor(index * 8 + 7);
+            ldt_used = 0;
+            for (unsigned index = count; index-- > 0;) if (ldt_snapshot[index] & (1ull << 47)) { ldt_used = index + 1; break; }
+        }
+        for (unsigned index = 0; index < std::max(ldt_used, arena.ldt_end); ++index)
+        {
+            const auto desc = index < ldt_used ? ldt_snapshot[index] : 0;
+            if (!(desc & (1ull << 47)) || !(desc & (1ull << 44))) { if (arena.valid[index]) arena.Clear(index); }
             else if (!arena.valid[index] || arena.value[index] != desc) arena.Set(index, desc);
         }
-        if (table) memcpy(ldt_snapshot, table, count * 8);
+        arena.ldt_end = ldt_used;
         ldt_snapshot_base = table ? state.ldtr.base : ~0u; ldt_snapshot_count = count;
+        return !same;
     }
     unsigned NativeBase(unsigned selector) const
     {
@@ -1644,10 +1667,12 @@ class NetbsdCpu final : public Cpu
             if (end > begin) memcpy(s.host + (begin - s.address), static_cast<const unsigned char *>(in) + (begin - address), size_t(end - begin));
         }
         RefreshGates(address, size);
+        LdtTouched(address, size);
         return CpuError::Ok;
     }
     void *HostPointer(unsigned address, unsigned size) override
     {
+        LdtTouched(address, size);
         if (!Has(address, size)) return nullptr;
         for (const auto &s : shared)
         {
@@ -1877,6 +1902,7 @@ class NetbsdCpu final : public Cpu
             if (trap == 17 && AlignmentCheck()) continue;
             if (trap != 14)
             {
+                if (SyncLdt(false, true)) continue; // a selector the program has just made itself
                 if (SegmentInstruction() || PortInstruction() || ClockInstruction() || CpuidInstruction() || SystemStatusInstruction()) continue;
                 unsigned char op[2] = {};
                 const bool fetched = !Read(next, op, 2);

@@ -162,6 +162,101 @@ index 76e663bb..69687bde 100644
  constexpr U Classes = 28;       // 16 bytes.. 1 GiB
  
  struct Shared
+diff --git a/src/user.cpp b/src/user.cpp
+index 3242f2ae..c36827f9 100644
+--- a/src/user.cpp
++++ b/src/user.cpp
+@@ -45,6 +45,7 @@
+ #include "win98_hotkey.h"
+ #include "win98_wake_mask.h"
+ #include "win98_display_modes.h"
++#include "published_rows.h"
+ 
+ namespace User {
+ bool PopupRouteInput(const InputPacket&);void PaintPopupMenus();void ResetPopupMenus();void PopupWindowDestroyed(HWND);
+diff --git a/src/user_cursor.inc b/src/user_cursor.inc
+index 347ae321..86b8f230 100644
+--- a/src/user_cursor.inc
++++ b/src/user_cursor.inc
+@@ -388,6 +388,12 @@ void MovePointer()
+         for (int row = top; row < bottom; ++row)
+             memcpy(published_frame + (row * published_width + left) * 4, framebuffer + (row * published_width + left) * 4,
+                    unsigned(right - left) * 4);
++        PublishedRows::Touch(left, top, right, bottom);
++    };
++    const auto drawn_at = [](int x, int y) {
++        int left, top, right, bottom;
++        PointerBox(x, y, left, top, right, bottom);
++        PublishedRows::Touch(left, top, right, bottom);
+     };
+     for (unsigned i = 0; i < trail_drawn_count; ++i) restore(trail_drawn[i].x, trail_drawn[i].y);
+     trail_drawn_count = 0;
+@@ -400,11 +406,13 @@ void MovePointer()
+     {
+         const auto &image = trail[i];
+         if (!image.context || !cursor_draw(image.context, published_dc, image.x, image.y, image.shape)) continue;
++        drawn_at(image.x, image.y);
+         trail_drawn[trail_drawn_count++] = image;
+     }
+     if (want && cursor_draw(cursor_owner_context ? cursor_owner_context : CurrentContext(cursor_context),
+                             published_dc, mouse_x, mouse_y, cursor_shape))
+     {
++        drawn_at(mouse_x, mouse_y);
+         pointer_drawn = true;
+         pointer_drawn_x = mouse_x;
+         pointer_drawn_y = mouse_y;
+diff --git a/src/user_screen.inc b/src/user_screen.inc
+index 4f3fed18..50e5aa0c 100644
+--- a/src/user_screen.inc
++++ b/src/user_screen.inc
+@@ -56,6 +56,7 @@ void ResizePublished(int width, int height)
+     }
+     published_width = width; published_height = height;
+     memset(published_frame, 0, published_capacity);
++    PublishedRows::All();
+     if (published_dc) Gdi::ResizeSurfaceDC(published_dc, {published_frame, width, height, width * 4, 32}, nullptr, 0);
+     ResetPointerOverlay();
+     ++frame_serial;
+@@ -618,8 +619,13 @@ void PublishScreenBytes()
+     if (PublishedDirect(screen_surface.width, screen_surface.height, screen_surface.depth) &&
+         stride == screen_surface.stride)
+     {
+-        memcpy(published_frame, bits, size_t(published_width) * size_t(published_height) * 4u);
+-        ApplyGamma();
++        if (gamma_active)
++        {
++            memcpy(published_frame, bits, size_t(published_width) * size_t(published_height) * 4u);
++            ApplyGamma();
++            PublishedRows::All();
++        }
++        else PublishedRows::Copy(published_frame, bits, published_width, published_height);
+         // The copy took the pointer with it, as below. A caller that is not
+         // Render (ScreenChanged after a DirectDraw blit to the primary
+         // surface, ScanoutScreen) once left the frame without it until the
+@@ -632,6 +638,7 @@ void PublishScreenBytes()
+     const Modes::Surface source = ShownSurface();
+     Modes::Publish(source, published_frame, published_width, published_height, published_width * 4);
+     ApplyGamma();
++    PublishedRows::All();
+     // The new image has no pointer overlay. Draw the pointer again from the
+     // mode surface; MovePointer therefore remains idempotent in application
+     // modes. Desktop modes other than 800x600x32 use the same overlay path.
+@@ -704,6 +711,7 @@ void PublishModeRect(int left, int top, int right, int bottom, const unsigned ch
+     const int pw = published_width, ph = published_height;
+     span(left, right, w, pw, x0, x1);
+     span(top, bottom, h, ph, y0, y1);
++    PublishedRows::Touch(x0, y0, x1, y1);
+     for (int y = y0; y < y1; ++y)
+     {
+         const int sy = int((long long)y * h / ph);
+@@ -783,6 +791,7 @@ const unsigned char *PresentationPixels()
+         PublishedDirect(screen_surface.width, screen_surface.height, screen_surface.depth))
+     {
+         const auto *bits = ScanoutBits();
++        PublishedRows::All(); // not published_frame
+         if (host_scanout_view)
+             if (const auto *view = host_scanout_view(bits, published_width, published_height)) return view;
+         const int stride = scanout_bits ? scanout_stride : screen_surface.stride;
 diff --git a/src/user_scroll_family_draw.inc b/src/user_scroll_family_draw.inc
 index 77a4a5f8..e49c4eb7 100644
 --- a/src/user_scroll_family_draw.inc

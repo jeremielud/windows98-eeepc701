@@ -18,9 +18,12 @@ NetBSD/i386, and a front end that works directly on the NetBSD console. It needs
 
 ## Status
 
-**Work in progress. It runs on a real Eee PC 701**, started from a USB stick: Program Manager fills the 800×480 screen, in the
-right colours. That was an earlier version; **what came after it has only been tried in a NetBSD 11.1/i386 virtual machine** with
-512 MB and one processor. The last column says what that means for each part.
+**Work in progress. It is installed on the internal disk of a real Eee PC 701**, from the USB stick, in about 50 minutes, and
+starts from there. Much else has only been tried in a NetBSD 11.1/i386 virtual machine with 512 MB and one processor; the last
+column says what that means for each part.
+
+It is slow on the 701. At 900 MHz the desktop is ready some 8 seconds after Windows starts, and an Explorer window opens in
+about 2 seconds. The very first start takes several minutes.
 
 | | | Tried |
 | --- | --- | --- |
@@ -30,13 +33,14 @@ right colours. That was an earlier version; **what came after it has only been t
 | Mouse | PS/2 mouse and USB tablet work. Touchpad scrolling and palm rejection are written | VM; touchpad functions not tried |
 | Sound | A WAV file plays without gaps | VM |
 | Microphone | Recorded with a film of the camera utility | VM, with a silent source |
-| Wi-Fi utility | Lists, connects, says when a password is wrong | VM, against a fake `wpa_supplicant`; no real card |
-| Camera utility | Preview, photos (BMP), films with sound (AVI) | VM, with a test picture; no real camera |
+| Wi-Fi utility | Lists, connects, says when a password is wrong | VM, against a fake `wpa_supplicant`. The card of a 701 connects to a WPA2 network |
+| Camera utility | Preview, photos (BMP), films with sound (AVI) | VM, with a test picture. The camera of a 701 is detected |
 | Screen resolution | Changes while Windows runs, scaled to the panel, and is kept | VM |
-| Processor speed, brightness, temperature, fan, Fn keys | Written for the 701's own chips | **Not tried yet** |
-| USB stick: trial, and installation on the internal disk | The installed disk starts by itself | VM |
-| Installation of Windows 98 with a product key | Windows' own Setup engine, driven by Neo98, goes to its end | VM, French OEM CD |
-| Explorer: desktop, Start menu, My Computer; Paint | Start once Windows is completely installed; before that they stop with errors | VM |
+| Processor speed, temperature, fan | Written for the 701's own chips | 701: runs at 900 MHz, temperature and fan are read |
+| Brightness, Fn keys | Written for the 701's own chips | **Not tried yet** |
+| USB stick: trial, and installation on the internal disk | The installed disk starts by itself | 701 |
+| Installation of Windows 98 with a product key | Windows' own Setup engine, driven by Neo98, goes to its end | 701, French OEM CD |
+| Explorer: desktop, Start menu, My Computer; Paint | Start once Windows is completely installed; before that they stop with errors | Explorer on a 701; the rest in a VM |
 | Network in Windows, DOS programs, 3D, saved states | | Not tried |
 
 There is no sandbox: a Windows program runs inside an ordinary NetBSD process with your rights. Only run programs you trust.
@@ -44,7 +48,9 @@ There is no sandbox: a Windows program runs inside an ordinary NetBSD process wi
 ## The utilities
 
 They are ordinary small Windows programs in English, French, German, Spanish and Italian; they follow the language of Windows.
-The first start puts them in a group *Eee PC* of Program Manager, or of the Start menu.
+The first start puts them in a group *Eee PC* of Program Manager, or of the Start menu. It also turns off what slows Windows
+down most on a 701: sliding menus and windows, the wait before submenus, full windows while dragging. The display properties
+bring them back.
 
 - **WIFI.EXE**: wireless networks, with their signal and protection. NetBSD's `wpa_supplicant` makes the connection.
 - **EEEPC.EXE**: resolution, brightness, processor speed from 630 to 900 MHz (front side bus from 70 to 100 MHz), temperature and

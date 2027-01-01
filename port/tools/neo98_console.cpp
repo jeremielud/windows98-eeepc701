@@ -241,6 +241,9 @@ int main(int argc, char **argv)
     bool running = true, expired = false, force = true;
     long long asked = 0;
     const long long start = Console::Milliseconds();
+    long long shown = 0, interval = 25, busy = 0;
+    bool force_all = true;
+    const uint32_t *picture = nullptr;
     const auto tell = [&] { int x = pointer.x, y = pointer.y; screen.Guest(x, y); session.app->MouseButtons(x, y, buttons); };
     // The programs get the first request. Another one two to ten seconds later
     // ends the machine; one that comes sooner is an impatient one.
@@ -336,23 +339,38 @@ int main(int argc, char **argv)
         }
         if (screen.NoticeEnded()) force = true;
         const bool idle = session.app->Pump(8) == X86::Application::Idle;
-        const bool drawn = User::Render() || force || serial != User::FrameSerial();
+        // A picture costs a 701 some 10 ms. While programs are busy it is made at intervals that leave them most of
+        // the time; when they wait, at once.
         const auto *console = session.app->ConsolePixels();
-        if (drawn || console)
+        const long long now = Console::Milliseconds();
+        if (force || (idle && !console) || now - shown >= interval)
         {
-            serial = User::FrameSerial(); force = false;
-            int w = 800, h = 600;
-            const uint32_t *pixels = reinterpret_cast<const uint32_t *>(console);
-            if (!pixels) { User::PixelsSize(w, h); pixels = reinterpret_cast<const uint32_t *>(User::PresentationPixels()); }
-            if (pixels) screen.Show(pixels, w, h);
+            const bool drawn = User::Render() || force || serial != User::FrameSerial();
+            if (drawn || console)
+            {
+                serial = User::FrameSerial(); force_all |= force; force = false;
+                int w = 800, h = 600;
+                const uint32_t *pixels = reinterpret_cast<const uint32_t *>(console);
+                if (!pixels) { User::PixelsSize(w, h); pixels = reinterpret_cast<const uint32_t *>(User::PresentationPixels()); }
+                if (console || force_all || pixels != picture) PublishedRows::All();
+                picture = pixels; force_all = false;
+                if (pixels) { screen.Show(pixels, w, h); PublishedRows::Clear(); }
+                shown = Console::Milliseconds();
+                interval = std::clamp((shown - now) * 6, 25ll, 100ll);
+            }
         }
         unsigned flags = 0, code = 0;
         if (session_end.requested || X86::Application::SessionCommitted(flags, code)) running = false;
         if (options.seconds && Console::Milliseconds() - start >= options.seconds * 1000ll) { expired = true; break; }
+        if (!idle) busy = Console::Milliseconds();
         if (idle || X86::Application::SessionWaitingForInput())
         {
             pollfd wait[2] = {{devices.keyboard, POLLIN, 0}, {devices.mouse, POLLIN, 0}};
-            poll(wait, 2, 4);
+            // NetBSD rounds the 4 ms up to one or two of its ticks of 10 ms. Programs that wait for each other lose that
+            // at every step, so the sleep begins only when nothing has happened for a moment.
+            static const int awake = getenv("NEO98_AWAKE") ? atoi(getenv("NEO98_AWAKE")) : 30;
+            const long long rest = Console::Milliseconds();
+            poll(wait, 2, rest - busy < awake ? 0 : 4);
         }
     }
     screen.Close();

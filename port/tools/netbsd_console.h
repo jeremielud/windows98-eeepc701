@@ -3,6 +3,7 @@
 // events of wskbd(4) and wsmouse(4). Parts of it come from the display server
 // of Platine, by the same author.
 #pragma once
+#include "../src/published_rows.h"
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/sysctl.h>
@@ -228,9 +229,10 @@ class Screen
             int a = 0, b = w;
             if (!whole)
             {
-                if (!memcmp(now, before, size_t(w) * 4)) continue;
-                while (now[a] == before[a]) ++a;
-                while (now[b - 1] == before[b - 1]) --b;
+                if (y < PublishedRows::Rows) { a = PublishedRows::left[y]; b = std::min(w, PublishedRows::right[y]); }
+                while (a < b && now[a] == before[a]) ++a;
+                while (b > a && now[b - 1] == before[b - 1]) --b;
+                if (a >= b) continue;
                 memcpy(before + a, now + a, size_t(b - a) * 4);
             }
             any = true;
