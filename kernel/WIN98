@@ -1,6 +1,8 @@
 # WIN98: kernel of NetBSD 11.1/i386 for Windows 98 on the Eee PC 701: GENERIC with
 # segments for programs, and the patches in kernel/ (user-segments, asus-hotkeys,
-# i915-brightness, synaptics-edge-scroll). The webcam (uvideo) is in GENERIC.
+# i915-brightness, synaptics-edge-scroll, lapic-hz, memfd-sparse). The webcam (uvideo) is in GENERIC.
 include 	"arch/i386/conf/GENERIC"
 options 	USER_LDT
 no options 	ATADEBUG
+# Sleeps are counted in ticks. With the usual 100 in a second, the pauses of 1 to 4 ms of a game took 11 to 20.
+options 	HZ=1000

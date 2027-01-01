@@ -2,6 +2,7 @@
 // the picture is, read by a front end that puts only them on the screen (tools/neo98_console.cpp).
 #pragma once
 #include <cstring>
+#include <vector>
 #ifdef __SSE2__
 #include <emmintrin.h>
 #endif
@@ -46,6 +47,62 @@ inline void Copy(unsigned char *to, const unsigned char *from, int width, int he
         if (first * 64 >= end) continue;
         memcpy(to + first * 64, from + first * 64, size_t(end - first * 64));
         Touch(first * 16, y, end / 4, y + 1);
+    }
+}
+// A picture with 16 bits per pixel, 5-6-5. Finding what changed in it needs a copy of it: the pixels are then only
+// converted there. `foreign` marks the rows where something else, such as the pointer, was drawn since.
+inline std::vector<unsigned char> sixteen;
+inline int sixteen_width = 0, sixteen_height = 0;
+inline unsigned char foreign[Rows];
+inline void ForgetSixteen() { sixteen_width = sixteen_height = 0; }
+inline void Foreign(int top, int bottom) { for (int y = top < 0 ? 0 : top; y < bottom && y < Rows; ++y) foreign[y] = 1; }
+inline void Convert16(unsigned char *to, const unsigned char *from, int count)
+{
+    int i = 0;
+#ifdef __SSE2__
+    const __m128i five = _mm_set1_epi16(31), six = _mm_set1_epi16(63);
+    for (; i + 8 <= count; i += 8)
+    {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(from + i * 2));
+        const __m128i r = _mm_srli_epi16(v, 11), g = _mm_and_si128(_mm_srli_epi16(v, 5), six), b = _mm_and_si128(v, five);
+        const __m128i red = _mm_or_si128(_mm_slli_epi16(r, 3), _mm_srli_epi16(r, 2));
+        const __m128i green = _mm_or_si128(_mm_slli_epi16(g, 2), _mm_srli_epi16(g, 4));
+        const __m128i low = _mm_or_si128(_mm_or_si128(_mm_slli_epi16(b, 3), _mm_srli_epi16(b, 2)), _mm_slli_epi16(green, 8));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(to + i * 4), _mm_unpacklo_epi16(low, red));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(to + i * 4 + 16), _mm_unpackhi_epi16(low, red));
+    }
+#endif
+    for (; i < count; ++i)
+    {
+        const unsigned v = from[i * 2] | unsigned(from[i * 2 + 1]) << 8, r = v >> 11, g = v >> 5 & 63, b = v & 31;
+        to[i * 4] = (unsigned char)(b << 3 | b >> 2);
+        to[i * 4 + 1] = (unsigned char)(g << 2 | g >> 4);
+        to[i * 4 + 2] = (unsigned char)(r << 3 | r >> 2);
+        to[i * 4 + 3] = 0;
+    }
+}
+inline void Copy16(unsigned char *to, const unsigned char *from, int from_stride, int width, int height)
+{
+    const int stride = width * 2, blocks = stride / 64;
+    const bool whole = sixteen_width != width || sixteen_height != height;
+    if (whole) { sixteen.assign(size_t(stride) * size_t(height), 0); sixteen_width = width; sixteen_height = height; }
+    unsigned char *before = sixteen.data();
+    for (int y = 0; y < height; ++y, to += width * 4, from += from_stride, before += stride)
+    {
+        int first = 0, end = stride;
+        if (!whole && !(y < Rows && foreign[y]))
+        {
+            int last = blocks;
+            while (first < last && Same(before + first * 64, from + first * 64)) ++first;
+            const bool tail = stride > blocks * 64 && memcmp(before + blocks * 64, from + blocks * 64, size_t(stride - blocks * 64));
+            if (!tail) { while (last > first && Same(before + last * 64 - 64, from + last * 64 - 64)) --last; end = last * 64; }
+            first *= 64;
+            if (first >= end) continue;
+        }
+        if (y < Rows) foreign[y] = 0;
+        memcpy(before + first, from + first, size_t(end - first));
+        Convert16(to + first * 2, from + first, (end - first) / 2);
+        Touch(first / 2, y, end / 2, y + 1);
     }
 }
 }

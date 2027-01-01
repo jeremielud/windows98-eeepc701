@@ -57,12 +57,21 @@ struct Devices
     }
 };
 
+// The ticks of the kernel in a second.
+inline int Ticks()
+{
+    clockinfo clock{};
+    size_t size = sizeof clock;
+    const int name[] = {CTL_KERN, KERN_CLOCKRATE};
+    return sysctl(name, 2, &clock, &size, nullptr, 0) ? 100 : clock.hz;
+}
+
 class Screen
 {
     int fd = -1;
     wsdisplayio_fbinfo info{};
     unsigned char *memory = nullptr;
-    std::vector<uint32_t> last; // what the screen shows, as Windows drew it
+    bool whole = true; // the next picture is shown with all its rows
     std::vector<uint32_t> line; // one row at the width of the screen
     int guest_width = 0, guest_height = 0;
     int left = 0, top = 0, shown_width = 0, shown_height = 0; // where Windows is on the screen
@@ -97,7 +106,7 @@ class Screen
         }
         left = (Width() - shown_width) / 2; top = (Height() - shown_height) / 2;
         for (int y = 0; y < Height(); ++y) memset(memory + size_t(y) * info.fbi_stride, 0, size_t(Width()) * (info.fbi_bitsperpixel / 8));
-        last.clear();
+        whole = true;
         line.resize(size_t(shown_width));
     }
     // One row of a picture that is larger than the screen: every point is the
@@ -168,7 +177,7 @@ class Screen
     {
         if (!notice_end || Milliseconds() < notice_end) return false;
         notice_end = 0;
-        last.clear();
+        whole = true;
         return true;
     }
     int Descriptor() const { return fd; }
@@ -217,28 +226,20 @@ class Screen
     void Show(const uint32_t *from, int w, int h)
     {
         if (w != guest_width || h != guest_height) Place(w, h);
-        const bool whole = last.size() != size_t(w) * h;
-        if (whole) last.assign(from, from + size_t(w) * h);
         const bool same_size = shown_width == w && shown_height == h;
-        bool any = whole;
+        bool any = false;
         int first = h, end = 0;
         for (int y = 0; y < h; ++y)
         {
             const uint32_t *now = from + size_t(y) * w;
-            uint32_t *before = &last[size_t(y) * w];
             int a = 0, b = w;
-            if (!whole)
-            {
-                if (y < PublishedRows::Rows) { a = PublishedRows::left[y]; b = std::min(w, PublishedRows::right[y]); }
-                while (a < b && now[a] == before[a]) ++a;
-                while (b > a && now[b - 1] == before[b - 1]) --b;
-                if (a >= b) continue;
-                memcpy(before + a, now + a, size_t(b - a) * 4);
-            }
+            if (!whole && y < PublishedRows::Rows) { a = PublishedRows::left[y]; b = std::min(w, PublishedRows::right[y]); }
+            if (a >= b) continue;
             any = true;
             first = std::min(first, y); end = y + 1;
             if (same_size) { Put(left + a, top + y, now + a, b - a); pixels += unsigned(b - a); }
         }
+        whole = false;
         if (!any) return;
         ++frames;
         if (same_size) { if (notice_end) DrawNotice(); return; }

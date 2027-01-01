@@ -41,9 +41,22 @@ about 2 seconds. The very first start takes several minutes.
 | USB stick: trial, and installation on the internal disk | The installed disk starts by itself | 701 |
 | Installation of Windows 98 with a product key | Windows' own Setup engine, driven by Neo98, goes to its end | 701, French OEM CD |
 | Explorer: desktop, Start menu, My Computer; Paint | Start once Windows is completely installed; before that they stop with errors | Explorer on a 701; the rest in a VM |
-| Network in Windows, DOS programs, 3D, saved states | | Not tried |
+| Grim Fandango (1998, drawn by the processor) | Films at their 15 pictures a second, 23 to 28 while walking about the first room | 701 at 900 MHz, the first minutes of disc A |
+| Network in Windows, DOS programs, 3D cards, saved states | | Not tried |
 
 There is no sandbox: a Windows program runs inside an ordinary NetBSD process with your rights. Only run programs you trust.
+
+## Games
+
+Grim Fandango is the yardstick. A game in 640×480 is shown point for point in the middle of the screen. Three things matter on a 701:
+
+- **The kernel in `kernel/`.** Without it NetBSD fills memory files with zeros in advance, which takes over 100 MB and makes the 701
+  swap, and every short pause of a game lasts 10 to 20 ms.
+- **900 MHz**, set in EEEPC.EXE.
+- **The CD.** Images (`.iso` or `.cue`) in `~/win98/CD` become drives D:, E: and so on, in the order of their names.
+  `win98 --cdrom FILE` takes another one.
+
+Windows programs start, `.BAT` files do not: there is no DOS here.
 
 ## The utilities
 
@@ -97,7 +110,7 @@ On a NetBSD 11.1/i386 of your own, unpack a release as root and run `sh win98/in
 sets `machdep.user_ldt=1`, now and in `/etc/sysctl.conf`, so that users other than root may have the segments Windows needs.
 `sh win98/install.sh remove` removes them. You also need:
 
-- A kernel with `options USER_LDT`. For the installation of Windows, 16-bit programs with several code segments, the Fn keys, the brightness and the edge of the
+- A kernel with `options USER_LDT`. For games, the installation of Windows, 16-bit programs with several code segments, the Fn keys, the brightness and the edge of the
   touchpad, take the kernel in `kernel/` (`kernel/build.sh` compiles it on Linux).
 - A console with a frame buffer of 16 or 32 bits per pixel. The Intel driver gives one on the 701. Without a graphics
   driver, put `vesa 800x600x32` before `boot` in `/boot.cfg`.
@@ -141,7 +154,8 @@ console/package.sh          # build/win98-netbsd-i386.tgz
   `2FBEF000h`–`6FFFFFFFh`, which almost nothing uses. Of 796 Windows files checked on the French CD, one cannot be moved out
   of the way.
 - Calls to the Windows API leave the guest through a far call in 32-bit code, and through `INT3` and a signal in 16-bit code.
-- Guest memory lives in memory files, mapped once for the guest and once for Neo98.
+- Guest memory lives in memory files, mapped once for the guest and once for Neo98. `kernel/memfd-sparse.patch` lets NetBSD give
+  them pages only when they are used.
 
 | Folder | Contents |
 | --- | --- |

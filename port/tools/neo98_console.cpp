@@ -13,7 +13,9 @@
 #include <string>
 namespace
 {
-volatile sig_atomic_t interrupted = 0;
+extern "C" void neo98_nb_memory();
+volatile sig_atomic_t interrupted = 0, asked_frames = 0;
+void Frames(int) { asked_frames = 1; }
 void Signal(int) { interrupted = 1; }
 struct SessionEnd { bool requested = false; };
 void EndSession(void *context, X86::Application &, unsigned, unsigned) { static_cast<SessionEnd *>(context)->requested = true; }
@@ -200,8 +202,24 @@ int main(int argc, char **argv)
     if (options.help) { LinuxHost::Help(true); return 0; }
     if (!options.state_save.empty() || !options.state_load.empty() || !options.load_state.empty())
     { fprintf(stderr, "Saved states are not available in neo98-console.\n"); return 2; }
-    for (int s : {SIGINT, SIGTERM, SIGHUP}) signal(s, Signal);
+    // On the stack for signals: one that comes while a program of Windows runs finds a stack pointer of its world, and
+    // NetBSD ends a process whose signal it cannot deliver. SIGUSR1 writes how many pictures were shown.
+    for (int s : {SIGINT, SIGTERM, SIGHUP, SIGUSR1})
+    {
+        struct sigaction action = {};
+        action.sa_handler = s == SIGUSR1 ? Frames : Signal;
+        action.sa_flags = SA_ONSTACK | SA_RESTART;
+        sigemptyset(&action.sa_mask);
+        sigaction(s, &action, nullptr);
+    }
     setenv("NEO98_KEYMAP", "US", 1);
+    // Windows is told of a part of the memory: some games fill all there is (Grim Fandango), and the rest of the
+    // system then goes to the swap space. 128 MB on a 701 with 512.
+    if (const long pages = sysconf(_SC_PHYS_PAGES); pages > 0)
+    {
+        const long long mb = ((long long)pages * sysconf(_SC_PAGESIZE) >> 20) / 4;
+        setenv("NEO98_RAM_MB", std::to_string(std::clamp((mb + 31) / 32 * 32, 64ll, 512ll)).c_str(), 0);
+    }
     Console::Devices devices;
     if (!devices.Open()) return 1;
     static Console::Screen screen;
@@ -228,6 +246,7 @@ int main(int argc, char **argv)
     microphone.Install();
     if (!session.Start()) return 1;
     User::ShowPointer(true); // nobody else draws one here
+    User::SetHostFrameFollowsMode(true); // a game in 640x480 is shown point for point
 
     static Console::Keyboard board;
     board.Open(devices.keyboard);
@@ -326,6 +345,7 @@ int main(int argc, char **argv)
     bool menu_done = !strcasestr(options.exe.c_str(), "PROGMAN.EXE") && !strcasestr(options.exe.c_str(), "EXPLORER.EXE");
     while (running && !interrupted && !session.Finished())
     {
+        if (asked_frames) { asked_frames = 0; fprintf(stderr, "NEO98 CONSOLE at=%lld frames=%llu pixels=%llu\n", Console::Milliseconds() - start, screen.frames, screen.pixels); if (getenv("NEO98_MEMORY")) neo98_nb_memory(); fflush(stderr); }
         read_keyboard();
         read_mouse();
         if (const int code = hotkeys.Take()) hotkey(code);
@@ -351,12 +371,12 @@ int main(int argc, char **argv)
                 serial = User::FrameSerial(); force_all |= force; force = false;
                 int w = 800, h = 600;
                 const uint32_t *pixels = reinterpret_cast<const uint32_t *>(console);
-                if (!pixels) { User::PixelsSize(w, h); pixels = reinterpret_cast<const uint32_t *>(User::PresentationPixels()); }
+                if (!pixels) { User::PixelsSize(w, h); pixels = reinterpret_cast<const uint32_t *>(User::Pixels()); }
                 if (console || force_all || pixels != picture) PublishedRows::All();
                 picture = pixels; force_all = false;
                 if (pixels) { screen.Show(pixels, w, h); PublishedRows::Clear(); }
                 shown = Console::Milliseconds();
-                interval = std::clamp((shown - now) * 6, 25ll, 100ll);
+                interval = User::ScreenModeActive() ? std::clamp((shown - now) * 2, 10ll, 50ll) : std::clamp((shown - now) * 6, 25ll, 100ll); // a game waits for its own pictures
             }
         }
         unsigned flags = 0, code = 0;
@@ -366,11 +386,12 @@ int main(int argc, char **argv)
         if (idle || X86::Application::SessionWaitingForInput())
         {
             pollfd wait[2] = {{devices.keyboard, POLLIN, 0}, {devices.mouse, POLLIN, 0}};
-            // NetBSD rounds the 4 ms up to one or two of its ticks of 10 ms. Programs that wait for each other lose that
-            // at every step, so the sleep begins only when nothing has happened for a moment.
-            static const int awake = getenv("NEO98_AWAKE") ? atoi(getenv("NEO98_AWAKE")) : 30;
-            const long long rest = Console::Milliseconds();
-            poll(wait, 2, rest - busy < awake ? 0 : 4);
+            // A program that waits for a moment gets the processor back after this sleep: short while a game has the
+            // screen or something happened a moment ago. It takes a kernel with more than 100 ticks in a second
+            // (kernel/WIN98); with 100, NetBSD makes 10 to 20 ms of every sleep, and then there is none at first.
+            static const bool fine = Console::Ticks() >= 500;
+            const bool soon = User::ScreenModeActive() || Console::Milliseconds() - busy < 30;
+            poll(wait, 2, soon ? fine ? 1 : 0 : 4);
         }
     }
     screen.Close();

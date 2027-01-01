@@ -63,6 +63,8 @@ F
 # WIFI.EXE writes the networks here
 printf 'ctrl_interface=/var/run/wpa_supplicant\nctrl_interface_group=wheel\nupdate_config=1\n' >$T/etc/wpa_supplicant.conf; chmod 600 $T/etc/wpa_supplicant.conf
 texts "$LANGUAGE"; echo "encoding $KEYS" >>$T/etc/wscons.conf; echo "$LANGUAGE" >$T/etc/win98-language
+# the files that were read give way first, not the memory of Windows
+printf 'vm.filemin=5\nvm.filemax=10\nvm.anonmin=60\nvm.anonmax=95\n' >>$T/etc/sysctl.conf
 echo 'vfs.wapbl.flush_disk_cache=0' >>$T/etc/sysctl.conf	# the SSD of the 701; the installer takes it out elsewhere
 # the account, logged in on the console by itself
 chroot $T useradd -m -G wheel,operator -s /bin/sh "$USER98"

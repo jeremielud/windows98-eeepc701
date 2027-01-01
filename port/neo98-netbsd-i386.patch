@@ -25,7 +25,7 @@ index cf3a642b..f7b56595 100644
      asm volatile("mrs %0, fpcr" : "=r"(callee.words[22]));
      asm volatile("mrs %0, fpsr" : "=r"(callee.words[23]));
 diff --git a/src/gdi.cpp b/src/gdi.cpp
-index 986e7742..6add7ea4 100644
+index 986e7742..899afefb 100644
 --- a/src/gdi.cpp
 +++ b/src/gdi.cpp
 @@ -3,7 +3,7 @@
@@ -37,6 +37,90 @@ index 986e7742..6add7ea4 100644
  #include <unistd.h>
  #endif
  #include "gdi_state.h"
+@@ -936,10 +936,10 @@ void ShutdownBitmaps() { region_store.Shutdown(); bitmap_store.Shutdown(); if(de
+ namespace {
+ // A surface format without a lease: the bits belong to the caller. GDI
+ // keeps the colour table for indexed surfaces or the masks for RGB565.
+-bool AttachSurfaceColors(Object &b,const DibEng::Bitmap &bitmap,const unsigned *colors,unsigned count,bool rgb565=false)
++bool AttachSurfaceColors(Object &b,const DibEng::Bitmap &bitmap,const unsigned *colors,unsigned count,bool rgb565=Win98DibColor::Device565)
+ {
+     DestroyDib(b.dib); b.dib=nullptr;
+-    if((!colors||!count)&&!rgb565)return true;
++    if((!colors||!count)&&(bitmap.depth!=16||rgb565==Win98DibColor::Device565))return true;
+     if(!colors)count=0;
+     if(count>256)count=256;
+     auto *storage=calloc(1,sizeof(DibRecord));
+@@ -957,7 +957,7 @@ bool AttachSurfaceColors(Object &b,const DibEng::Bitmap &bitmap,const unsigned *
+     f.Write16(0x10e,f.depth);
+     f.Write32(0x114,f.bytes);
+     f.Write32(0x120,count);
+-    if(rgb565)
++    if(rgb565&&f.depth==16)
+     {
+         f.Write32(0x110,3); // BI_BITFIELDS, as on a DirectDraw 5-6-5 DIB.
+         f.Write32(0x128,0xf800);f.Write32(0x12c,0x07e0);f.Write32(0x130,0x001f);
+@@ -977,8 +977,8 @@ bool ResizeSurfaceDC(HDC handle,const DibEng::Bitmap &bitmap)
+     auto *b=Find(c->default_bitmap,BitmapObject);if(!b||b->allocation)return false;
+     // A cached DirectDraw DC keeps its 565 layout when another surface is
+     // attached; its DIB descriptor must follow that surface's dimensions.
+-    if(b->dib&&b->dib->colours_only&&b->dib->format.rgb565&&
+-       !AttachSurfaceColors(*b,bitmap,nullptr,0,true))return false;
++    if(b->dib&&b->dib->colours_only&&b->dib->format.depth==16&&
++       !AttachSurfaceColors(*b,bitmap,nullptr,0,b->dib->format.rgb565))return false;
+     b->bitmap=bitmap;return true;
+ }
+ bool ResizeSurfaceDC(HDC handle,const DibEng::Bitmap &bitmap,const unsigned *colors,unsigned count)
+@@ -2553,8 +2553,8 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
+     // surface. A copy from one into the other converts like one between two
+     // depths; copied as they are, the words of teal showed bright green.
+     const bool other_layout=src&&src->depth==16&&dest.depth==16&&
+-        bool(source_object->dib&&source_object->dib->format.rgb565)!=
+-        bool(destination_object->dib&&destination_object->dib->format.rgb565);
++        bool(Surface565(*source_object))!=
++        bool(Surface565(*destination_object));
+     if(src&&(src->depth!=dest.depth||other_layout)&&(source_object->dib||
+        (Find(d->current.bitmap,BitmapObject)->dib&&
+         (src->depth>8||(src->depth==1&&dest.depth<=8))))){
+@@ -2568,7 +2568,7 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
+         // Direct-colour targets instead use ConvertDepth below: a mono DDB
+         // has no DIB palette, so its bits must expand through the DC colours.
+         const unsigned key=Pixel(s->current.text_mode.background); // back to COLORREF
+-        DibFormat plain;plain.depth=unsigned(src->depth);plain.width=unsigned(src->width);plain.height=unsigned(src->height);
++        DibFormat plain;plain.rgb565=Win98DibColor::Device565;plain.depth=unsigned(src->depth);plain.width=unsigned(src->width);plain.height=unsigned(src->height);
+         return BlitDib(*d,source_object->dib?source_object->dib->format:plain,*src,area,sx,sy,rop,dest.depth==1?&key:nullptr,
+                        nullptr,source_section);
+     }
+@@ -2587,8 +2587,8 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
+     if (src && src->depth != dest.depth)
+     {
+         const auto *destination_object = Find(d->current.bitmap, BitmapObject);
+-        if (!ConvertDepth(*src, d->current, false,
+-                          destination_object->dib && destination_object->dib->format.rgb565,
++        if (!ConvertDepth(*src, d->current, Surface565(*source_object),
++                          Surface565(*destination_object),
+                           dest.depth, converted, converted_bitmap,
+                           dest.depth == 1 ? &s->current.text_mode.background : nullptr))
+         { delete[] converted; return false; }
+diff --git a/src/gdi.h b/src/gdi.h
+index 81180b6f..376c255b 100644
+--- a/src/gdi.h
++++ b/src/gdi.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ #pragma once
++#include "win98_dib_color.h"
+ #include "api_name.h"
+ #include "dibeng.h"
+ #include "dib_text.h"
+@@ -107,7 +108,7 @@ HDC CreateSurfaceDC(const DibEng::Bitmap &); // Native display adapter
+ // the table GDI gave it. A surface DC without a table therefore refuses every
+ // colour at eight bits, which is what the display needs when a DirectDraw mode
+ // switches the screen to 8 bits.
+-HDC CreateSurfaceDC(const DibEng::Bitmap &, const unsigned *colors, unsigned count, bool rgb565 = false);
++HDC CreateSurfaceDC(const DibEng::Bitmap &, const unsigned *colors, unsigned count, bool rgb565 = Win98DibColor::Device565);
+ bool ResizeSurfaceDC(HDC, const DibEng::Bitmap &, const unsigned *colors, unsigned count);
+ bool SetSurfaceColors(HDC, unsigned start, unsigned count, const unsigned *colors);
+ // Two device contexts that draw into the same bytes. The display DC a program
 diff --git a/src/gdi_bitmap.inc b/src/gdi_bitmap.inc
 index 80e560fc..afccd78f 100644
 --- a/src/gdi_bitmap.inc
@@ -50,6 +134,98 @@ index 80e560fc..afccd78f 100644
              const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGESIZE);
              if (pages > 0 && page > 0)
                  megabytes = (unsigned long long)pages * (unsigned long long)page / 4 >> 20;
+diff --git a/src/gdi_caret.inc b/src/gdi_caret.inc
+index b00a2f85..210c50b4 100644
+--- a/src/gdi_caret.inc
++++ b/src/gdi_caret.inc
+@@ -21,7 +21,7 @@ bool DrawCaret(HDC handle,unsigned image,int x,int y,int width,int height)
+     // The caret inverts the pixels of the device (USER draws it with an
+     // inverting blt on the window DC): the colour bits at 24 and 32 bits, the
+     // whole pixel value in the palettized and 16-bit modes (DSTINVERT).
+-    const unsigned all=target->bitmap.depth>=24?0xffffffu:target->bitmap.depth==16?0x7fffu:0xffu;
++    const unsigned all=target->bitmap.depth>=24?0xffffffu:target->bitmap.depth==16?(Surface565(*target)?0xffffu:0x7fffu):0xffu;
+     BitmapAccess read(source,false),write(target,true);auto&dst=target->bitmap;
+     RECT bounded;if(!Intersect(bounded,area,{0,0,dst.width,dst.height}))return true;
+     for(unsigned i=0;i<c->current.clips;++i){RECT clip;if(!Intersect(clip,bounded,ClipAt(c->current,i)))continue;
+diff --git a/src/gdi_device_color.inc b/src/gdi_device_color.inc
+index 98da964b..96ef44bf 100644
+--- a/src/gdi_device_color.inc
++++ b/src/gdi_device_color.inc
+@@ -23,7 +23,7 @@ bool RealizeDeviceColor(const Object &object,COLORREF color,unsigned &physical,c
+             object.dib->format.Read32(0x100+object.dib->format.palette+address):address?0xffffff:0;}
+     } palette{object};
+     Win98GdiPixel::DriverColor(palette,object.bitmap.depth,
+-        object.dib&&object.dib->format.rgb565,color,physical,true,
++        Surface565(object),color,physical,true,
+         !object.dib&&object.bitmap.depth==1);
+     return true;
+ }
+diff --git a/src/gdi_dib_api.inc b/src/gdi_dib_api.inc
+index 7a427e61..0c552745 100644
+--- a/src/gdi_dib_api.inc
++++ b/src/gdi_dib_api.inc
+@@ -71,7 +71,7 @@ struct DibRecord {
+   bool colours_only = false;
+ };
+ bool DeviceSurface(const Object &o) { return o.dib && o.dib->colours_only; }
+-bool Surface565(const Object &o) { return o.dib && o.dib->format.rgb565; }
++bool Surface565(const Object &o) { return o.dib ? o.dib->format.rgb565 : Win98DibColor::Device565; }
+ void DestroyDib(DibRecord *record) {
+   if (!record)
+     return;
+@@ -448,7 +448,7 @@ bool BlitDib(Context &context, DibFormat &format, const DibEng::Bitmap &source,
+   if (DibEng::UsesPattern(rop) &&
+       !RealizeBrush(*Find(context.current.brush, BrushObject), context.current, pattern, brush))
+     return false;
+-  const bool target565 = object->dib && object->dib->format.rgb565;
++  const bool target565 = Surface565(*object);
+   // The target's colour table, read once, and a small cache of resolved
+   // colours: a strip of icons repeats a few dozen colours thousands of times.
+   unsigned table[256], table_entries = 0;
+@@ -844,7 +844,7 @@ unsigned TransferDib(BitmapIO &io, unsigned dc, unsigned bitmap, unsigned start,
+       object->bitmap.depth != display_depth) return 0;
+   DibFormat format;
+   if (!ReadDibFormat(io, info, usage, format, nullptr, true,
+-                     get ? (object->dib && object->dib->format.rgb565 ? 2 : 1)
++                     get ? (Surface565(*object) ? 2 : 1)
+                          : 0,DC(dc)))
+     return 0;
+   // GetDIBits into a run length header: the original refuses it outright when
+@@ -977,7 +977,7 @@ unsigned TransferDib(BitmapIO &io, unsigned dc, unsigned bitmap, unsigned start,
+     if (size != 12 && !WriteDibInfo(io, info, format))
+       return 0;
+   } else if (made_up) {
+-    const bool source565 = object->dib && object->dib->format.rgb565;
++    const bool source565 = Surface565(*object);
+     const unsigned depth = unsigned(object->bitmap.depth), mask = depth == 1 ? 1u : depth == 4 ? 15u : 255u;
+     for (unsigned row = 0; row < count; ++row)
+       for (unsigned x = 0; x < format.width; ++x) {
+@@ -1015,7 +1015,7 @@ unsigned TransferDib(BitmapIO &io, unsigned dc, unsigned bitmap, unsigned start,
+     if (!CopyDibPixels(format, format.rle ? expanded.view : transfer,
+                        object->bitmap, 0, y, 0, format.rle ? y : 0,
+                        int(format.width), int(count),
+-                       object->dib && object->dib->format.rgb565,
++                       Surface565(*object),
+                        format.rle ? &expanded.coverage : nullptr)) {
+       io.Error(50);
+       return 0;
+@@ -1027,6 +1027,7 @@ unsigned TransferDib(BitmapIO &io, unsigned dc, unsigned bitmap, unsigned start,
+     else {
+       source.depth = object->bitmap.depth;
+       source.palette = 40;
++      source.rgb565 = Win98DibColor::Device565;
+       if (source.depth <= 8) {
+         source.Write32(0x128, 0);
+         source.Write32(0x12c, 0xffffff);
+@@ -1183,7 +1184,7 @@ unsigned DrawDib(BitmapIO &io, unsigned dc, int x, int y, int dw, int dh,
+     // with SRCCOPY; everything else goes through the source's own format
+     // and the converting blit.
+     const bool direct=!format.rle&&rop==SRCCOPY&&source.depth==target.depth&&
+-                      (source.depth==32||(source.depth==16&&format.rgb565==bool(object->dib&&object->dib->format.rgb565)));
++                      (source.depth==32||(source.depth==16&&format.rgb565==bool(Surface565(*object))));
+     const RECT source_area{sx,source_y,sx+sw,source_y+sh};
+     if(!(direct?ScaleDib(*context,format,source,area,source_area,rop,false,false,&failure)
+                :StretchThroughSource(*context,format,source,area,source_area,rop,
 diff --git a/src/gdi_focus_rect.inc b/src/gdi_focus_rect.inc
 index 2f138aa3..df9c0ce8 100644
 --- a/src/gdi_focus_rect.inc
@@ -63,6 +239,19 @@ index 2f138aa3..df9c0ce8 100644
      if (getenv("NEO98_TRACE_PAINT")) {
          const auto origin = DevicePoint(c->current, 0, 0);
          fprintf(stderr, "FOCUS dc=%x rect=%d,%d,%d,%d origin=%d,%d colors=%06x,%06x\n",
+diff --git a/src/gdi_pixel.inc b/src/gdi_pixel.inc
+index 6d0ff818..f84e3e9e 100644
+--- a/src/gdi_pixel.inc
++++ b/src/gdi_pixel.inc
+@@ -21,7 +21,7 @@ unsigned PixelAccess(unsigned op,HDC h,int x,int y,unsigned color,BitmapIO*io){
+   unsigned Count(){return o.dib?o.dib->format.colors:2;}
+   unsigned Palette(unsigned i){if(o.dib){unsigned v=o.dib->format.Read32(0x100+o.dib->format.palette+i*4);return v|((o.dib->colours_only&&o.bitmap.depth==8&&i>=8&&i<248)?0x80000000u:0);}return i?0xffffff:0;}
+   unsigned Read32(unsigned address){return Palette(address/4);}
+-  unsigned ColorInfo(unsigned value,unsigned&physical,bool write){return Win98GdiPixel::DriverColor(*this,!Win98DcInformation::DrawingAllowed(c.signature)?32:o.bitmap.depth,o.dib&&o.dib->format.rgb565,value,physical,write,!o.dib&&o.bitmap.depth==1);}
++  unsigned ColorInfo(unsigned value,unsigned&physical,bool write){return Win98GdiPixel::DriverColor(*this,!Win98DcInformation::DrawingAllowed(c.signature)?32:o.bitmap.depth,Surface565(o),value,physical,write,!o.dib&&o.bitmap.depth==1);}
+   unsigned SystemColor(unsigned){return 0;}unsigned PaletteColor(unsigned){return 0;}bool LogicalColor(unsigned,unsigned&){return false;}
+   unsigned Read(unsigned x,unsigned y){return DibEng::ReadPixel(o.bitmap,int(x),int(y));}
+   void Write(unsigned x,unsigned y,unsigned v){DibEng::WritePixel(o.bitmap,int(x),int(y),v);}
 diff --git a/src/host_shared_memory.h b/src/host_shared_memory.h
 index 72676e53..b5ab800a 100644
 --- a/src/host_shared_memory.h
@@ -174,6 +363,18 @@ index 3242f2ae..c36827f9 100644
  
  namespace User {
  bool PopupRouteInput(const InputPacket&);void PaintPopupMenus();void ResetPopupMenus();void PopupWindowDestroyed(HWND);
+diff --git a/src/user.h b/src/user.h
+index 76873b0c..247473f4 100644
+--- a/src/user.h
++++ b/src/user.h
+@@ -912,6 +912,7 @@ void PixelsSize(int &width, int &height);
+ using ScreenAllocate = bool (*)(void *, unsigned bytes, unsigned &guest, unsigned char *&host);
+ using ScreenRelease = void (*)(void *, unsigned guest, unsigned char *host);
+ void SetScreenLeaseProvider(void *, ScreenAllocate, ScreenRelease);
++void LeaveScreen(void *context, unsigned pid); // before the session views of a process that ends go
+ bool SetScreenMode(int width, int height, int depth);
+ bool SetVgaScreenMode(int width, int height);
+ void ScreenMode(int &width, int &height, int &depth);
 diff --git a/src/user_cursor.inc b/src/user_cursor.inc
 index 347ae321..86b8f230 100644
 --- a/src/user_cursor.inc
@@ -205,24 +406,40 @@ index 347ae321..86b8f230 100644
          pointer_drawn = true;
          pointer_drawn_x = mouse_x;
          pointer_drawn_y = mouse_y;
+diff --git a/src/user_draw.cpp b/src/user_draw.cpp
+index 7ee7e814..e2fd7849 100644
+--- a/src/user_draw.cpp
++++ b/src/user_draw.cpp
+@@ -488,7 +488,8 @@ unsigned NearestStatic(unsigned colour)
+ unsigned NearestHigh(unsigned colour)
+ {
+     const unsigned bgr=((colour&255)<<16)|(colour&0xff00)|((colour>>16)&255);
+-    const unsigned pixel=Win98DibColor::FromColor16(bgr,false);
++    const unsigned pixel=Win98DibColor::FromColor16(bgr,Win98DibColor::Device565);
++    if(Win98DibColor::Device565)return (Win98DibColor::Expand5(pixel>>11)<<16)|(Win98DibColor::Expand6(pixel>>5)<<8)|Win98DibColor::Expand5(pixel);
+     return (Win98DibColor::Expand5(pixel>>10)<<16)|(Win98DibColor::Expand5(pixel>>5)<<8)|Win98DibColor::Expand5(pixel);
+ }
+ unsigned Shown(unsigned index,unsigned colour)
 diff --git a/src/user_screen.inc b/src/user_screen.inc
-index 4f3fed18..50e5aa0c 100644
+index 4f3fed18..82c4c8e3 100644
 --- a/src/user_screen.inc
 +++ b/src/user_screen.inc
-@@ -56,6 +56,7 @@ void ResizePublished(int width, int height)
+@@ -56,6 +56,8 @@ void ResizePublished(int width, int height)
      }
      published_width = width; published_height = height;
      memset(published_frame, 0, published_capacity);
++    PublishedRows::ForgetSixteen();
 +    PublishedRows::All();
      if (published_dc) Gdi::ResizeSurfaceDC(published_dc, {published_frame, width, height, width * 4, 32}, nullptr, 0);
      ResetPointerOverlay();
      ++frame_serial;
-@@ -618,8 +619,13 @@ void PublishScreenBytes()
+@@ -618,8 +620,14 @@ void PublishScreenBytes()
      if (PublishedDirect(screen_surface.width, screen_surface.height, screen_surface.depth) &&
          stride == screen_surface.stride)
      {
 -        memcpy(published_frame, bits, size_t(published_width) * size_t(published_height) * 4u);
 -        ApplyGamma();
++        PublishedRows::ForgetSixteen();
 +        if (gamma_active)
 +        {
 +            memcpy(published_frame, bits, size_t(published_width) * size_t(published_height) * 4u);
@@ -233,23 +450,41 @@ index 4f3fed18..50e5aa0c 100644
          // The copy took the pointer with it, as below. A caller that is not
          // Render (ScreenChanged after a DirectDraw blit to the primary
          // surface, ScanoutScreen) once left the frame without it until the
-@@ -632,6 +638,7 @@ void PublishScreenBytes()
+@@ -630,8 +638,22 @@ void PublishScreenBytes()
+         return;
+     }
      const Modes::Surface source = ShownSurface();
-     Modes::Publish(source, published_frame, published_width, published_height, published_width * 4);
-     ApplyGamma();
-+    PublishedRows::All();
+-    Modes::Publish(source, published_frame, published_width, published_height, published_width * 4);
+-    ApplyGamma();
++    if (Win98DibColor::Device565 && source.depth == 16 && !source.full && source.width == published_width && source.height == published_height && !gamma_active)
++        PublishedRows::Copy16(published_frame, source.bits, source.stride, source.width, source.height);
++    else
++    {
++        static std::vector<unsigned char> converted;
++        converted.resize(size_t(published_width) * size_t(published_height) * 4u);
++        Modes::Publish(source, converted.data(), published_width, published_height, published_width * 4);
++        PublishedRows::ForgetSixteen();
++        if (gamma_active)
++        {
++            memcpy(published_frame, converted.data(), converted.size());
++            ApplyGamma();
++            PublishedRows::All();
++        }
++        else PublishedRows::Copy(published_frame, converted.data(), published_width, published_height);
++    }
      // The new image has no pointer overlay. Draw the pointer again from the
      // mode surface; MovePointer therefore remains idempotent in application
      // modes. Desktop modes other than 800x600x32 use the same overlay path.
-@@ -704,6 +711,7 @@ void PublishModeRect(int left, int top, int right, int bottom, const unsigned ch
+@@ -704,6 +726,8 @@ void PublishModeRect(int left, int top, int right, int bottom, const unsigned ch
      const int pw = published_width, ph = published_height;
      span(left, right, w, pw, x0, x1);
      span(top, bottom, h, ph, y0, y1);
 +    PublishedRows::Touch(x0, y0, x1, y1);
++    PublishedRows::Foreign(y0, y1);
      for (int y = y0; y < y1; ++y)
      {
          const int sy = int((long long)y * h / ph);
-@@ -783,6 +791,7 @@ const unsigned char *PresentationPixels()
+@@ -783,6 +807,7 @@ const unsigned char *PresentationPixels()
          PublishedDirect(screen_surface.width, screen_surface.height, screen_surface.depth))
      {
          const auto *bits = ScanoutBits();
@@ -257,6 +492,16 @@ index 4f3fed18..50e5aa0c 100644
          if (host_scanout_view)
              if (const auto *view = host_scanout_view(bits, published_width, published_height)) return view;
          const int stride = scanout_bits ? scanout_stride : screen_surface.stride;
+@@ -861,6 +886,9 @@ void SetScreenLeaseProvider(void *context, ScreenAllocate allocate, ScreenReleas
+             dirty = true;
+     }
+ }
++// A process that ends gives the screen on while its views still stand: the last one of the session takes the bytes of
++// the screen with it, and the pointer and the new surface are still drawn from them (~Application).
++void LeaveScreen(void *context, unsigned pid) { DropScreenLease(context, pid); }
+ static bool SetScreenSurface(int width, int height, int depth)
+ {
+     // An unchanged mode needs no work. If an application mode becomes the
 diff --git a/src/user_scroll_family_draw.inc b/src/user_scroll_family_draw.inc
 index 77a4a5f8..e49c4eb7 100644
 --- a/src/user_scroll_family_draw.inc
@@ -333,11 +578,59 @@ index 4c32b665..a6ad81eb 100644
  struct Extended {unsigned short w[6]{};};
  inline Big Mantissa(const Extended&a){Big v=0;for(int i=4;i>=0;--i)v=(v<<16)|a.w[i];return v;}
  inline Extended Make(Big value,U exponent){Extended r;for(U i=0;i<5;++i){r.w[i]=unsigned(value)&65535;value>>=16;}r.w[5]=exponent;return r;}
+diff --git a/src/win98_dib_color.h b/src/win98_dib_color.h
+index 5ffa0c3b..b2c4b419 100644
+--- a/src/win98_dib_color.h
++++ b/src/win98_dib_color.h
+@@ -4,6 +4,13 @@
+ // The original expansion tables round interior 5/6-bit values upward.
+ namespace Win98DibColor {
+ using U = unsigned;
++// The layout of a display of 16 bits. Display cards of the time had 5-6-5, and
++// some games draw that without asking (Grim Fandango).
++#ifdef __NetBSD__
++constexpr bool Device565 = true;
++#else
++constexpr bool Device565 = false;
++#endif
+ inline U Expand5(U value) {
+   value &= 31;
+   return !value ? 0 : value == 31 ? 255 : (value + 1) * 8;
+diff --git a/src/win98_dib_stretch_native.h b/src/win98_dib_stretch_native.h
+index b3a1b128..838dfe9a 100644
+--- a/src/win98_dib_stretch_native.h
++++ b/src/win98_dib_stretch_native.h
+@@ -8,7 +8,7 @@ bool ScaleDib(Context &context,DibFormat &format,const DibEng::Bitmap &source,
+  switch(Win98DibStretchObjects::SoftwareMode(context.current.stretch_mode)){case 1:case 2:case 3:break;default:return false;}
+  auto *object=Find(context.current.bitmap,BitmapObject);auto &target=object->bitmap;
+  if(source.depth!=target.depth||(source.depth!=16&&source.depth!=32&&source.depth>8)||rop!=SRCCOPY)return false;
+- if(source.depth==16&&format.rgb565!=bool(object->dib&&object->dib->format.rgb565))return false;
++ if(source.depth==16&&format.rgb565!=bool(Surface565(*object)))return false;
+  const int width=destination.right-destination.left,height=destination.bottom-destination.top;
+  if(width<=0||height<=0)return true;
+  if(width>32767||height>32767)return false;
+@@ -208,8 +208,8 @@ unsigned StretchBitmap(DibIO &io,const unsigned *a){
+  const bool device_target=dst_object->bitmap.depth<=8&&dst_object->dib&&dst_object->dib->colours_only&&PaletteDisplay();
+  const int depth=src_object->bitmap.depth;
+  // The two layouts of 16 bits, 5-5-5 and 5-6-5, are two formats (BitBlt).
+- const bool same_layout=depth!=16||bool(src_object->dib&&src_object->dib->format.rgb565)==
+-                                   bool(dst_object->dib&&dst_object->dib->format.rgb565);
++ const bool same_layout=depth!=16||bool(Surface565(*src_object))==
++                                   bool(Surface565(*dst_object));
+  const bool direct=a[10]==SRCCOPY&&same_depth&&same_layout&&!(source_section&&device_target)&&(depth==16||depth==32||depth<=8);
+  // Every other pair takes the converting path: a palettized side, a 24-bit
+  // bitmap (the picture a Delphi program decodes from a JPEG and draws with
 diff --git a/src/win98_display_modes.h b/src/win98_display_modes.h
-index 1ae6fcc8..7bc8c6dc 100644
+index 1ae6fcc8..3687ee98 100644
 --- a/src/win98_display_modes.h
 +++ b/src/win98_display_modes.h
-@@ -94,7 +94,13 @@ inline bool SetPanel(int width, int height, bool scaled = false)
+@@ -1,4 +1,5 @@
+ #include "win98_gdi_palette_tables.h"
++#include "win98_dib_color.h"
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ // Display-driver modes, row stride and host-image conversion. Windows 98
+ // builds EnumDisplaySettings from driver modes and registry settings. Neo98
+@@ -94,7 +95,13 @@ inline bool SetPanel(int width, int height, bool scaled = false)
  {
      if (width < 0 || height < 0 || width > 16384 || height > 16384) return false;
      if ((width == 0) != (height == 0)) return false;
@@ -352,6 +645,44 @@ index 1ae6fcc8..7bc8c6dc 100644
      PanelMode() = {(unsigned short)width, (unsigned short)height, scaled};
      return true;
  }
+@@ -139,6 +146,15 @@ struct Surface
+     const unsigned short *full_written = nullptr;
+ };
+ 
++// The colour of a pixel of 16 bits on the display.
++inline U Sixteen(U v)
++{
++    constexpr bool six = Win98DibColor::Device565;
++    const U r = (v >> (six ? 11 : 10)) & 31, g = (v >> 5) & (six ? 63 : 31), b = v & 31, top = six ? 63 : 31;
++    if (six) return (r << 19 | r >> 2 << 16) | (g << 10 | g >> 4 << 8) | (b << 3 | b >> 2);
++    return (((r * 255 + 15) / 31) << 16) | (((g * 255 + top / 2) / top) << 8) | ((b * 255 + 15) / 31);
++}
++
+ inline bool KeepsFull(const Surface &s, int x, int y, U value)
+ {
+     return s.full && s.full_written && s.full_written[(long)y * s.width + x] == value;
+@@ -165,8 +181,7 @@ inline U Pixel(const Surface &s, int x, int y)
+     {
+         const U v = U(row[x * 2]) | (U(row[x * 2 + 1]) << 8);
+         if (KeepsFull(s, x, y, v)) return FullPixel(s, x, y);
+-        const U r = (v >> 10) & 31, g = (v >> 5) & 31, b = v & 31;
+-        return (((r * 255 + 15) / 31) << 16) | (((g * 255 + 15) / 31) << 8) | ((b * 255 + 15) / 31);
++        return Sixteen(v);
+     }
+     case 24:
+         return U(row[x * 3]) | (U(row[x * 3 + 1]) << 8) | (U(row[x * 3 + 2]) << 16);
+@@ -188,10 +203,7 @@ inline void Publish(const Surface &s, unsigned char *out, int width, int height,
+     if (s.depth == 16 && !sixteen_ready)
+     {
+         for (U v = 0; v < 65536; ++v)
+-        {
+-            const U r = (v >> 10) & 31, g = (v >> 5) & 31, b = v & 31;
+-            sixteen[v] = (((r * 255 + 15) / 31) << 16) | (((g * 255 + 15) / 31) << 8) | ((b * 255 + 15) / 31);
+-        }
++            sixteen[v] = Sixteen(v);
+         sixteen_ready = true;
+     }
+     const bool same_width = s.width == width;
 diff --git a/src/win98_kernel_ordinals_b.h b/src/win98_kernel_ordinals_b.h
 index 357d7ee2..e349b484 100644
 --- a/src/win98_kernel_ordinals_b.h
@@ -390,11 +721,34 @@ index 1ed2dda6..471dac9a 100644
      unsigned first=Reserved, free=0;
      unsigned Map(unsigned pointer, bool arena=false) {
          if(pointer<=0xffff)return pointer;
+diff --git a/src/x86_address_space.cpp b/src/x86_address_space.cpp
+index 263cb3ba..47f7b970 100644
+--- a/src/x86_address_space.cpp
++++ b/src/x86_address_space.cpp
+@@ -278,7 +278,9 @@ unsigned CopyAddressSpace(Cpu &space, Cpu &target)
+             {
+                 unsigned char page[PageBytes];
+                 error = from.Read(run.begin + at, page, PageBytes);
+-                if (!error) error = target.Write(run.begin + at, page, PageBytes);
++                // A page just mapped reads as zero; writing zeros to it would only take memory (32 MB for an empty heap).
++                static const unsigned char nothing[PageBytes] = {};
++                if (!error && memcmp(page, nothing, PageBytes)) error = target.Write(run.begin + at, page, PageBytes);
+             }
+         run.size = 0;
+     };
 diff --git a/src/x86_app.cpp b/src/x86_app.cpp
-index ec8a4ddc..9a1de50c 100644
+index ec8a4ddc..b84ced5b 100644
 --- a/src/x86_app.cpp
 +++ b/src/x86_app.cpp
-@@ -2360,7 +2360,7 @@ Application::~Application()
+@@ -2346,6 +2346,7 @@ Application::~Application()
+     // Every block of the session arena this process still holds. The host
+     // bytes stay alive as long as another process holds them; see
+     //
++    if (user_initialized) User::LeaveScreen(this, process_id);
+     FreeSessionBlocks();
+     FreeImageResources();
+     FreeIcons();
+@@ -2360,7 +2361,7 @@ Application::~Application()
      // among it must not keep its bits in this process.
      Gdi::DetachDibLeases(this);
      delete cpu;
@@ -403,7 +757,7 @@ index ec8a4ddc..9a1de50c 100644
      if (system_vm_shared) LinuxSharedMemory::Free(system_vm_storage);
      else free(system_vm_storage);
  #elif defined(__APPLE__) || defined(__linux__)
-@@ -3831,7 +3831,7 @@ bool Application::Start(const void *exe, unsigned length, const unsigned char *f
+@@ -3831,7 +3832,7 @@ bool Application::Start(const void *exe, unsigned length, const unsigned char *f
      Files::SetClock(&Application::FileClock);
      if (!ConfigureMemory())
          return false;
@@ -431,6 +785,46 @@ index 09ca34fb..7eb7d6c7 100644
          if (ProcessCpuBackend() == CpuBackend::Native)
          {
              block = LinuxSharedMemory::Allocate(Application::CriticalChunkBytes);
+diff --git a/src/x86_ddhal.cpp b/src/x86_ddhal.cpp
+index 8c17731e..e7406005 100644
+--- a/src/x86_ddhal.cpp
++++ b/src/x86_ddhal.cpp
+@@ -25,6 +25,7 @@
+ // transform-and-lighting device: D3DIM transforms, lights and clips, and the
+ // vertices arrive in screen space.
+ // The numbers and their sources are in src/win98_ddhal.h.
++#include "win98_dib_color.h"
+ #include "win98_ddhal.h"
+ #include "direct3d_state.h"
+ #include "win98_ddraw_driver.h"
+@@ -125,6 +126,7 @@ void DisplayFormat(int depth, Format &f)
+ {
+     f = {H::PixelFormat::RGB, unsigned(depth), 0, 0, 0, 0};
+     if (depth == 8) f.flags |= H::PixelFormat::Indexed8;
++    else if (depth == 16 && Win98DibColor::Device565) { f.r = 0xf800; f.g = 0x07e0; f.b = 0x001f; }
+     else if (depth == 16) { f.r = 0x7c00; f.g = 0x03e0; f.b = 0x001f; }
+     else { f.r = 0xff0000; f.g = 0xff00; f.b = 0xff; }
+ }
+diff --git a/src/x86_ddraw_driver.cpp b/src/x86_ddraw_driver.cpp
+index 90b4ca7a..47996eb8 100644
+--- a/src/x86_ddraw_driver.cpp
++++ b/src/x86_ddraw_driver.cpp
+@@ -8,6 +8,7 @@
+ // That driver puts DirectDraw on its emulation path, the HEL, which is exactly
+ // the path NEO98 wants: the pixels are ours, the acceleration is nobody's.
+ //
++#include "win98_dib_color.h"
+ #include "win98_ddraw_driver.h"
+ #include "win98_ddhal.h"
+ #include "x86_app.h"
+@@ -107,6 +108,7 @@ unsigned Application::DciCreatePrimarySurface(unsigned out)
+     info.height = unsigned(height);
+     info.stride = User::ScreenStride();
+     info.bit_count = unsigned(depth);
++    if (depth == 16 && Win98DibColor::Device565) { info.compression = 3; info.mask[0] = 0xf800; info.mask[1] = 0x7e0; info.mask[2] = 0x1f; }
+     info.offset = User::ScreenGuestAddress();
+     info.selector = 0;
+     // Windows 98 keeps the device the surface belongs to in dwReserved1, and
 diff --git a/src/x86_dos_vm.cpp b/src/x86_dos_vm.cpp
 index c9223671..85c2e099 100644
 --- a/src/x86_dos_vm.cpp
@@ -444,6 +838,26 @@ index c9223671..85c2e099 100644
      // Unicorn aborts when its code-cache allocation fails, so refuse early.
      if (!neo98_jit_free_slots()) { Fail("No free translation cache slot for another x86 engine"); return false; }
  #endif
+diff --git a/src/x86_dx_driver.cpp b/src/x86_dx_driver.cpp
+index f8dca557..ed8833fe 100644
+--- a/src/x86_dx_driver.cpp
++++ b/src/x86_dx_driver.cpp
+@@ -21,6 +21,7 @@
+ // what Direct3D for ARM64 builds on.
+ // The blitter is sdk/dx/ddblit.h, the same source the DLL runs for surfaces
+ // in system memory.
++#include "win98_dib_color.h"
+ #include "../sdk/dx/neo98dx_abi.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -76,6 +77,7 @@ void DisplayFormat(int depth, NEO98DX_FORMAT &f)
+ {
+     f = {PfRgb, 0, unsigned(depth), 0, 0, 0, 0};
+     if (depth == 8) f.flags |= PfIndexed8;
++    else if (depth == 16 && Win98DibColor::Device565) { f.r = 0xf800; f.g = 0x07e0; f.b = 0x001f; }
+     else if (depth == 16) { f.r = 0x7c00; f.g = 0x03e0; f.b = 0x001f; }
+     else { f.r = 0xff0000; f.g = 0xff00; f.b = 0xff; }
+ }
 diff --git a/src/x86_gdi.cpp b/src/x86_gdi.cpp
 index f307cd19..22896c39 100644
 --- a/src/x86_gdi.cpp
@@ -782,3 +1196,18 @@ index 6d1cf67e..05bd8fb2 100644
  #elif defined(__linux__)
      timespec time = {};
      clock_gettime(CLOCK_MONOTONIC, &time);
+diff --git a/tools/linux_session.h b/tools/linux_session.h
+index 678b6f5b..e346c746 100644
+--- a/tools/linux_session.h
++++ b/tools/linux_session.h
+@@ -215,6 +215,10 @@ inline bool verbose = false;
+ inline void Log(const char *line)
+ {
+     if (!verbose && !strncmp(line, "APP ", 4)) return;
++#ifdef __NetBSD__
++    // Lines of every picture of a game: each is a write to the disk here.
++    if (!verbose) for (const char *often : {"DDRAW16 ", "DDRAWDRIVER ", "FLATTHUNK ", "SetScrollInfo"}) if (!strncmp(line, often, strlen(often))) return;
++#endif
+     fprintf(stderr, "%s\n", line); fflush(stderr);
+ }
+ inline std::vector<unsigned char> ReadFile(const char *path)

@@ -20,6 +20,7 @@
 #if !defined(__NetBSD__) || !defined(__i386__)
 #error This engine requires NetBSD/i386
 #endif
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -302,6 +303,8 @@ bool SignalStack()
     return done = !sigaltstack(&stack, nullptr);
 }
 
+class NetbsdCpu;
+std::vector<NetbsdCpu *> processors; // under the mutex of the arena
 class NetbsdCpu final : public Cpu
 {
     PageBytes rights, gate_ready, bp_gate;
@@ -1523,11 +1526,44 @@ class NetbsdCpu final : public Cpu
     }
 
   public:
-    NetbsdCpu() { std::fill(chunk_view, chunk_view + 4096, -1); }
+    NetbsdCpu() { std::fill(chunk_view, chunk_view + 4096, -1); std::lock_guard<std::recursive_mutex> lock(TheArena().mutex); processors.push_back(this); }
+    // Where the memory of the programs is: for each processor what is mapped, what of it is there, and what is there but zero.
+    static void Memory()
+    {
+        std::lock_guard<std::recursive_mutex> lock(TheArena().mutex);
+        std::map<uint64_t, std::pair<std::shared_ptr<Backing>, std::array<size_t, 4>>> files; // size, mapped, there, zero
+        for (const auto *cpu : processors)
+        {
+            size_t mapped = 0;
+            for (const auto &m : cpu->mappings)
+            {
+                mapped += m.size;
+                auto &f = files[m.backing->id];
+                f.first = m.backing; f.second[1] += m.size; f.second[0] = std::max(f.second[0], size_t(m.offset + m.size));
+            }
+            fprintf(stderr, "NEO98 MEMORY processor %p mapped=%zuK mappings=%zu\n", static_cast<const void *>(cpu), mapped >> 10, cpu->mappings.size());
+        }
+        size_t there = 0, zero = 0, unmapped = 0;
+        for (auto &[id, f] : files)
+        {
+            auto *at = static_cast<unsigned char *>(mmap(nullptr, f.second[0], PROT_READ, MAP_SHARED, f.first->fd, 0));
+            if (at == MAP_FAILED) continue;
+            std::vector<char> in(f.second[0] / Page + 1);
+            mincore(at, f.second[0], in.data());
+            static const unsigned char nothing[Page] = {};
+            for (size_t p = 0; p * Page < f.second[0]; ++p) if (in[p]) { ++f.second[2]; if (!memcmp(at + p * Page, nothing, Page)) ++f.second[3]; }
+            munmap(at, f.second[0]);
+            there += f.second[2]; zero += f.second[3];
+            const size_t m = std::min(f.second[1], f.second[0]) / Page; if (f.second[2] > m) unmapped += f.second[2] - m;
+            if (f.second[2] >= 256) fprintf(stderr, "NEO98 MEMORY file size=%zuK mapped=%zuK there=%zuK zero=%zuK\n", f.second[0] >> 10, f.second[1] >> 10, f.second[2] * 4, f.second[3] * 4);
+        }
+        fprintf(stderr, "NEO98 MEMORY files=%zu there=%zuK zero=%zuK surplus=%zuK\n", files.size(), there * 4, zero * 4, unmapped * 4);
+    }
     ~NetbsdCpu() override
     {
         auto &arena = TheArena();
         std::lock_guard<std::recursive_mutex> lock(arena.mutex);
+        processors.erase(std::remove(processors.begin(), processors.end(), this), processors.end());
         if (arena.owner == this)
         {
             for (const auto &run : arena.runs) Arena::Reserve(run.address, run.size);
@@ -1966,3 +2002,4 @@ unsigned MakeNetbsd(Cpu *&out)
 struct Register { Register() { RegisterCpuBackend(CpuBackend::Native, MakeNetbsd); } } registration;
 } // namespace
 } // namespace X86
+extern "C" void neo98_nb_memory() { X86::NetbsdCpu::Memory(); }

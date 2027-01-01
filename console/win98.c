@@ -4,6 +4,9 @@
  * console. -g sets the colours of the screen: 1 as the driver has them, more
  * is darker. "win98 -g 1.3 -" sets them and does nothing else.
  *
+ * The CD images in win98/CD of the home folder (ISO, or BIN with CUE) are in
+ * the drives D:, E: and so on, in the order of their names.
+ *
  * Installed setuid root, because only root may open the keyboard and the
  * mouse of the console. It opens them, gives up root for good in the child
  * that runs Windows, and waits: whatever happens to Windows, the text console
@@ -25,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <unistd.h>
 
 #include "gamma.h"
@@ -33,6 +37,7 @@
 #define ENGINE "/usr/local/libexec/neo98-console"
 #endif
 
+#define DISCS 6
 #define REFUSED 71	/* win98 said why itself */
 
 #ifndef HELPER
@@ -101,6 +106,15 @@ open_events(const char *path)
 	return fd;
 }
 
+static int
+disc(const struct dirent *d)
+{
+	const char *dot = strrchr(d->d_name, '.');
+
+	return d->d_name[0] != '.' && dot != NULL &&
+	    (strcasecmp(dot, ".iso") == 0 || strcasecmp(dot, ".cue") == 0);
+}
+
 static void
 run(int argc, char **argv, int screen, int keyboard, int mouse)
 {
@@ -108,7 +122,8 @@ run(int argc, char **argv, int screen, int keyboard, int mouse)
 	char drive[PATH_MAX], path[PATH_MAX], program[PATH_MAX], fds[64];
 	char **args;
 	union descriptor nothing;
-	int log, n = 0, i = 1;
+	struct dirent **list;
+	int log, n = 0, i = 1, discs, found;
 
 	/* from here on, no root */
 	if (setgid(getgid()) == -1 || setuid(getuid()) == -1)
@@ -156,15 +171,29 @@ run(int argc, char **argv, int screen, int keyboard, int mouse)
 	}
 	snprintf(fds, sizeof fds, "%d,%d,%d", screen, keyboard, mouse);
 	if (setenv("NEO98_CONSOLE", fds, 1) == -1 ||
-	    (args = calloc((size_t)argc + 6, sizeof *args)) == NULL)
+	    (args = calloc((size_t)argc + 6 + 2 * DISCS, sizeof *args)) == NULL)
 		err(REFUSED, NULL);
 	args[n++] = (char *)"neo98-console";
 	args[n++] = (char *)"--exe";
 	args[n++] = program;
 	args[n++] = (char *)"--drive-c";
 	args[n++] = drive;
-	while (i < argc)
+	discs = 1;
+	while (i < argc) {
+		if (strcmp(argv[i], "--cdrom") == 0)
+			discs = 0;
 		args[n++] = argv[i++];
+	}
+	snprintf(path, sizeof path, "%s/win98/CD", home);
+	if (discs && (found = scandir(path, &list, disc, alphasort)) > 0)
+		for (i = 0; i < found && i < DISCS; i++) {
+			char *option;
+
+			if (asprintf(&option, "%c=%s/%s", 'D' + i, path, list[i]->d_name) == -1)
+				err(REFUSED, NULL);
+			args[n++] = (char *)"--cdrom";
+			args[n++] = option;
+		}
 
 	/* messages on the screen would land in the picture */
 	snprintf(path, sizeof path, "%s/win98.log", home);
