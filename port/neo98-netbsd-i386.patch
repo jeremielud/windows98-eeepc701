@@ -248,7 +248,7 @@ index 54e29d5..a04765f 100644
      if ((width == 0) != (height == 0)) return false;
 -    if (width && (width < 640 || height < 480)) return false;
 +#ifdef __NetBSD__
-+    // A window of Platine on the 800x480 screen of the Eee PC 701 has 432 rows.
++    // The screen of the Eee PC 701 has 480 rows, a window on it fewer.
 +    constexpr int least = 400;
 +#else
 +    constexpr int least = 480;

@@ -1,43 +1,47 @@
 # Windows 98 on the Eee PC 701
 
-Windows 98 programs in a window on an **ASUS Eee PC 701** (2007: 32-bit Celeron M, 512 MB of memory, 800×480 screen), under
-**NetBSD/i386**, without a virtual machine and without emulating a processor.
+Windows 98 programs on the whole screen of an **ASUS Eee PC 701** (2007: 32-bit Celeron M, 512 MB of memory, 800×480
+screen), under plain **NetBSD/i386**: no virtual machine, no emulated processor, no X, no desktop. Log in on the console, type
+`win98`.
 
 This is a port of [Neo98](https://github.com/horvath456/neo98), which runs Windows 98 programs on Apple Silicon Macs and
-64-bit Linux. The Eee PC 701 has neither: its processor is 32-bit only. The port adds a 32-bit engine for NetBSD/i386 and a
-front end for [Platine](https://github.com/jeremielud/platine), the desktop that runs on the 701.
+64-bit Linux. The Eee PC 701 can run neither of these: its processor is 32-bit only. The port adds a 32-bit engine for
+NetBSD/i386, and a front end that works directly on the NetBSD console. It needs nothing but the NetBSD base system.
 
-![Windows 98 Notepad in a Platine window](docs/notepad.png)
+![Windows 98 Notepad](docs/notepad.png)
 
-![The Windows 98 File Manager in a Platine window](docs/file-manager.png)
+![The Windows 98 File Manager](docs/file-manager.png)
 
 *Captured in the NetBSD virtual machine used for development, at the size of the 701's screen.*
 
 ## Status
 
 **Work in progress. It has not run on a real Eee PC 701 yet.** Everything below was checked in a NetBSD 11.1/i386 virtual
-machine, also with 512 MB, one processor and no NX bit, like the 701. The speed on the 701 is unknown.
+machine with 512 MB and one processor. The speed on the 701 is unknown.
 
 | | |
 | --- | --- |
-| Calculator, Notepad, WinVer, File Manager | Work in a Platine window, with keyboard, mouse and wheel |
+| Notepad, File Manager, Program Manager, Sound Recorder | Start on the console; Notepad was used most |
 | 32-bit and 16-bit Windows programs | Both run |
-| Picture | Same pixels as Neo98 on Linux for Calculator, Notepad, CD Player, Program Manager, WinVer, WinHelp and RegEdit |
+| Keyboard | Follows the layout of NetBSD (`wsconsctl encoding`), with accents and dead keys; checked with a French one |
+| Mouse | PS/2 mouse and USB tablet work. Touchpad scrolling and palm rejection are written but not tried |
+| Picture | Same pixels as Neo98 on Linux for Calculator, Notepad, CD Player, Program Manager, WinVer, WinHelp and RegEdit (command line version) |
 | Sound | A WAV file plays without gaps |
 | Memory | About 52 MB for Notepad |
 | Paint, WordPad | Stop with an OLE error, on Linux too: the test installation is incomplete |
 | Explorer | Crashes with that same installation, on Linux too |
-| Saved states, network, DOS programs, 3D | Not tried |
+| Microphone, saved states | Not available |
+| Network, DOS programs, 3D | Not tried |
 
 There is no sandbox: a Windows program runs inside an ordinary NetBSD process with your rights. Only run programs you trust.
 
 ## What you need
 
 - Your own Windows 98 Second Edition CD and its product key. **This repository contains no Microsoft file and no key.**
-- NetBSD 11.1/i386 with Platine.
-- A kernel with `options USER_LDT`. `GENERIC` has it; Platine's reduced 701 kernel (`PLATINE`) does **not**, so Neo98 cannot
-  start there until that kernel is rebuilt.
-- For 16-bit programs with several code segments, also the kernel patch in `noyau/segments-utilisateur.patch`.
+- NetBSD 11.1/i386, with a kernel that has `options USER_LDT`. `GENERIC` has it. For 16-bit programs with several code
+  segments, the kernel also needs the patch in `noyau/segments-utilisateur.patch`.
+- A console with a frame buffer of 16 or 32 bits per pixel. The Intel driver should give one on the 701. Without a graphics
+  driver, put `vesa 800x600x32` before `boot` in `/boot.cfg`.
 
 ## Building
 
@@ -47,30 +51,38 @@ The build runs on a Linux PC and cross-compiles with clang 19, lld 19 and llvm-s
 ./prepare.sh          # fetches Neo98 at the right commit and applies the port, in neo98/
 ```
 
-Create `sysroot/` with the NetBSD 11.1/i386 `base` and `comp` sets unpacked in it, and the SDL source, for its headers, in
-`sysroot/SDL2-2.32.10`. Then:
+Create `sysroot/` with the NetBSD 11.1/i386 `base` and `comp` sets unpacked in it. Then:
 
 ```sh
-essais/objets.sh $(cat build/toutes.txt)     # compile
-mkdir -p build/o
-essais/lier.sh                               # build/neo98-cli, the command line version
-SDL_LIB=/path/to/libSDL2-2.0.so.0 essais/lier-platine.sh   # build/neo98-platine
+essais/objets.sh $(cat build/toutes.txt)   # compile Neo98
+essais/lier-console.sh                     # build/neo98-console and build/win98
+console/package.sh                         # build/win98-netbsd-i386.tgz
 ```
 
-`SDL_LIB` is SDL built with Platine's video driver (`outils/construire-sdl2-platine.sh` in Platine).
+`essais/lier.sh` also builds `neo98-cli`, the command line version of Neo98, which the tests use.
 
-On NetBSD, the program must be allowed to write code: `paxctl +ma neo98-platine`. Then:
+## Installing and using it
+
+On NetBSD, as root, unpack the package and run `sh win98/install.sh`. It installs two programs in `/usr/local` and sets
+`machdep.user_ldt=1`, now and in `/etc/sysctl.conf`, so that users other than root may have the segments Windows needs.
+`sh win98/install.sh remove` removes the programs.
+
+There is no Windows installer on NetBSD: install Windows 98 with Neo98 on Linux or a Mac, and copy its `C` folder to
+`~/win98/C` (or name another folder in `WIN98_C`). Then log in on the console:
 
 ```sh
-neo98-platine --exe 'C:\WINDOWS\NOTEPAD.EXE' --drive-c /path/to/C
+win98                               # Program Manager
+win98 notepad                       # C:\WINDOWS\NOTEPAD.EXE
+win98 'C:\GAMES\GAME.EXE'           # any program
 ```
 
-`--drive-c` is the folder of an installed Windows 98. There is no installer on NetBSD: install Windows with Neo98 on Linux
-or a Mac and copy its `C` folder.
+- Closing the last program brings you back to the text console.
+- **Ctrl+Alt+Backspace** asks every program to close. Pressed again two to ten seconds later, it ends Windows.
+- `NEO98_POINTER_SPEED`, from 1 to 5, sets the speed of the pointer. The default is 3.
+- Messages go to `~/win98.log`.
 
-`lanceur/` holds the "Windows 98" application for Platine, which lists the programs of drive C:. `vm/` and `essais/` hold the
-test scripts; `BUILD_IMG=/path/to/netbsd.img vm/vm.sh start` starts the virtual machine they use, with root SSH access by
-key. These scripts and their comments are in French and were written for one machine, so expect to adapt them.
+`win98` is setuid root because only root may open the console's keyboard and mouse. It opens them, gives up root for good,
+and only then starts Windows. It refuses to run from a network login, and it brings the text console back even if Windows crashes.
 
 ## How it works
 
@@ -86,21 +98,21 @@ key. These scripts and their comments are in French and were written for one mac
 | --- | --- |
 | `port/` | The port: a patch to existing Neo98 files, and the new files |
 | `port/tools/host_netbsd_cpu.cpp` | The 32-bit engine |
-| `port/tools/neo98_platine.cpp` | The Platine window: picture, keyboard, mouse, sound |
-| `lanceur/` | The Platine launcher and its package script |
+| `port/tools/neo98_console.cpp`, `netbsd_console.h`, `netbsd_audio.h` | The front end: frame buffer, keyboard, mouse, sound |
+| `console/` | The `win98` launcher, the installer and the package script |
 | `noyau/` | The NetBSD kernel patch |
-| `essais/`, `vm/` | Build, test and measurement scripts |
+| `essais/`, `vm/` | Build and test scripts, for a NetBSD virtual machine in QEMU. In French, and written for one setup: expect to adapt them |
 
 ## Next steps
 
-1. A 701 kernel with `USER_LDT` and the patch.
-2. First run on the real machine, and speed measurements.
-3. A complete Windows installation, then Paint, WordPad and Explorer again.
+1. First run on a real Eee PC 701, and speed measurements.
+2. A complete Windows installation, then Paint, WordPad and Explorer again.
 
 ## License and credits
 
 Neo98 is the work of [horvath456 and its contributors](https://github.com/horvath456/neo98). Like Neo98, this port is under the
-GNU GPL, version 2 or later ([COPYING](COPYING)). This is an independent project, not affiliated with Neo98, Microsoft or ASUS. Windows is
+GNU GPL, version 2 or later ([COPYING](COPYING)). Parts of the console code come from
+[Platine](https://github.com/jeremielud/platine), by the same author; Platine is not needed. This is an independent project, not affiliated with Neo98, Microsoft or ASUS. Windows is
 a trademark of Microsoft.
 
 The port was written with the help of Claude (Anthropic).

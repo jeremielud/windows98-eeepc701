@@ -19,3 +19,4 @@
 /vm/*.pid
 /vm/*.sock
 __pycache__/
+/vm/*.ppm
