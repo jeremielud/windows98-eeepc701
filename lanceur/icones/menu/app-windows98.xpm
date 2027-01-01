@@ -1,0 +1,27 @@
+/* XPM */
+static char *app_windows98[] = {
+"16 16 7 1",
+". c None",
+"a c #000000",
+"b c #cccccc",
+"c c #008080",
+"d c #000080",
+"e c #eeeeee",
+"f c #888888",
+".aaaaaaaaaaaaaa.",
+".abbbbbbbbbbbba.",
+".abccccccccccba.",
+".abccccccccccba.",
+".abccaaaaaaccba.",
+".abccaddddaccba.",
+".abccaeeeeaccba.",
+".abccaeeeeaccba.",
+".abccaaaaaaccba.",
+".abccccccccccba.",
+".abbbbbbbbbbbba.",
+".aaaaaaaaaaaaaa.",
+".aaaaaaaaaaaaaa.",
+".abbbbbbbbbbbba.",
+".abbbbbbbffffba.",
+".aaaaaaaaaaaaaa."
+};

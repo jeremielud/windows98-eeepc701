@@ -1,0 +1,21 @@
+# Never commit Windows files, CD images or product keys
+/neo98/
+/sysroot
+/linux/
+/essai-c/
+/build/*
+!/build/toutes.txt
+*.iso
+*.qcow2
+*.img
+*cle*.txt
+*key*.txt
+*.EXE
+*.DLL
+*.lib
+*.obj
+/vm/kh
+/vm/*.log
+/vm/*.pid
+/vm/*.sock
+__pycache__/
