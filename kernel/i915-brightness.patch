@@ -1,0 +1,95 @@
+Offer the brightness of an Intel panel to wscons.
+
+The driver already converts the user levels for each family of PWM. With this
+in intelfb, WSDISPLAYIO_{GET,SET}PARAM work and no program has to touch the
+registers.
+
+--- a/sys/external/bsd/drm2/i915drm/intelfb.c
++++ b/sys/external/bsd/drm2/i915drm/intelfb.c
+@@ -42,6 +42,7 @@
+ 
+ #include "display/intel_display_types.h"
+ #include "display/intel_vga.h"
++#include "display/intel_panel.h"
+ #include "i915_drv.h"
+ #include "i915_pci.h"
+ #include "intelfb.h"
+@@ -58,12 +59,61 @@
+ 
+ static void	intelfb_disable_vga(struct drm_device *);
+ 
++static struct intel_connector *
++intelfb_backlight_connector(struct drm_i915_private *i915)
++{
++	struct drm_connector_list_iter iter;
++	struct drm_connector *connector;
++	struct intel_connector *found = NULL;
++
++	drm_connector_list_iter_begin(&i915->drm, &iter);
++	drm_client_for_each_connector_iter(connector, &iter) {
++		struct intel_connector *ic = to_intel_connector(connector);
++
++		if (ic->panel.backlight.present && ic->panel.backlight.max != 0) {
++			found = ic;
++			break;
++		}
++	}
++	drm_connector_list_iter_end(&iter);
++	return found;
++}
++
++static int
++intelfb_brightness_get(void *cookie, int *value)
++{
++	struct intel_connector *ic = intelfb_backlight_connector(cookie);
++	uint32_t level, max;
++
++	if (ic == NULL)
++		return ENODEV;
++	max = ic->panel.backlight.max;
++	level = ic->panel.backlight.get != NULL ?
++	    ic->panel.backlight.get(ic) : ic->panel.backlight.level;
++	if (level > max)
++		level = max;
++	*value = (level * 255 + max / 2) / max;
++	return 0;
++}
++
++static int
++intelfb_brightness_set(void *cookie, int value)
++{
++	struct intel_connector *ic = intelfb_backlight_connector(cookie);
++
++	if (ic == NULL || ic->base.state == NULL)
++		return ENODEV;
++	intel_panel_set_backlight_acpi(ic->base.state, value, 255);
++	return 0;
++}
++
+ struct intelfb_softc {
+ 	struct drmfb_softc		sc_drmfb; /* XXX Must be first.  */
+ 	device_t			sc_dev;
+ 	struct intelfb_attach_args	sc_ifa;
+ 	bus_space_handle_t		sc_fb_bsh;
+ 	struct i915drmkms_task		sc_attach_task;
++	struct genfb_parameter_callback	sc_brightness;
+ 	bool				sc_attached:1;
+ };
+ 
+@@ -140,6 +190,16 @@
+ 	};
+ 	int error;
+ 
++	sc->sc_brightness.gpc_cookie = container_of(ifa->ifa_fb_helper->dev,
++	    struct drm_i915_private, drm);
++	sc->sc_brightness.gpc_get_parameter = intelfb_brightness_get;
++	sc->sc_brightness.gpc_set_parameter = intelfb_brightness_set;
++	sc->sc_brightness.gpc_upd_parameter = NULL;
++	if (intelfb_backlight_connector(sc->sc_brightness.gpc_cookie) != NULL)
++		prop_dictionary_set_uint64(device_properties(sc->sc_dev),
++		    "brightness_callback",
++		    (uint64_t)(uintptr_t)&sc->sc_brightness);
++
+ 	error = drmfb_attach(&sc->sc_drmfb, &da);
+ 	if (error) {
+ 		aprint_error_dev(sc->sc_dev, "failed to attach drmfb: %d\n",

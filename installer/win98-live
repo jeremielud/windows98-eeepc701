@@ -1,0 +1,294 @@
+#!/bin/sh
+# win98-live: the menu of the USB stick, and the installer of Windows 98 for the Eee PC 701.
+# Runs as root on the console, before the login (rc.d/win98live). One menu: try it, install
+# everything on the internal disk, or only Windows 98 on a disk installed before.
+# This file is UTF-8; the stick gets it in ISO 8859-1, which the console shows.
+set -u
+umask 022
+PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/bin; export PATH
+T=/mnt
+LOG=/var/log/win98-install.log
+ISO=/cd/win98.iso
+PREPARED=/setup98
+SETUP98=/usr/local/share/win98/setup98.py
+MBR=/usr/local/share/win98/mbr.bin	# of Syslinux: the BIOS of the 701 does not get on with that of NetBSD
+
+is_701() { sysctl -n machdep.dmi.system-product 2>/dev/null | grep -q 701; }
+# The SSD of the 701 refuses FLUSH CACHE, and the whole computer can hang on it.
+if is_701; then sysctl -w vfs.wapbl.flush_disk_cache=0 >/dev/null 2>&1; fi
+
+texts() {
+case $1 in
+fr) KEYS=fr; M_CHECK="Vérification de la clé par Windows"; ERASE=EFFACER
+M_TRY="Essayer Windows 98 sans rien installer"; M_ALL="Installer sur le disque interne (EFFACE ce disque)"; M_WIN="Installer seulement Windows 98 (système déjà installé)"
+M_CHOICE="Votre choix"; M_AUTO="Sans réponse, l'essai démarre dans %s secondes."
+M_NODISK="Aucun disque interne trouvé."; M_DISK="Disque de destination"; M_WHICH="Numéro du disque"
+M_WARN="TOUT le contenu de ce disque sera EFFACÉ, sans retour possible :"; M_TYPE="Pour continuer, tapez %s (autre chose : annuler) :"
+M_CANCEL="Annulé, rien n'a été modifié."; M_PART="Préparation du disque"; M_COPY="Copie du système"; M_BOOT="Installation du démarrage"
+M_KEYHEAD="Clé de produit Windows 98"; M_KEYTEXT="Elle figure sur le certificat ou la pochette du CD. Windows la vérifie lui-même.
+Ce CD est une édition %s : une clé de l'autre édition est refusée.
+Entrée sans rien taper : continuer sans terminer l'installation de Windows."
+M_KEY="Clé (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX)"; M_BADFORM="Il faut cinq groupes de cinq lettres ou chiffres."; M_REFUSED="Windows 98 n'accepte pas cette clé."
+M_WIN98="Installation de Windows 98. Cela peut durer longtemps sur le 701 : laissez-le branché au secteur."
+M_NOWIN="Windows 98 n'est pas installé complètement. Relancez la clé et choisissez 3 pour reprendre."
+M_FAIL="Échec :"; M_LOG="Détails dans"; M_DONE="Installation terminée. Retirez la clé USB, puis appuyez sur Entrée pour redémarrer."
+M_ENTER="Appuyez sur Entrée."; M_OEM="OEM (vendue avec un PC)"; M_SHOP="boîte (vendue en magasin)";;
+de) KEYS=de; M_CHECK="Windows prüft den Schlüssel"; ERASE=LÖSCHEN
+M_TRY="Windows 98 ausprobieren, nichts installieren"; M_ALL="Auf der internen Festplatte installieren (LÖSCHT sie)"; M_WIN="Nur Windows 98 installieren (System ist schon installiert)"
+M_CHOICE="Ihre Wahl"; M_AUTO="Ohne Antwort startet das Ausprobieren in %s Sekunden."
+M_NODISK="Keine interne Festplatte gefunden."; M_DISK="Zielfestplatte"; M_WHICH="Nummer der Festplatte"
+M_WARN="ALLES auf dieser Festplatte wird unwiderruflich GELÖSCHT:"; M_TYPE="Zum Fortfahren %s eingeben (etwas anderes: abbrechen):"
+M_CANCEL="Abgebrochen, nichts wurde geändert."; M_PART="Festplatte wird vorbereitet"; M_COPY="System wird kopiert"; M_BOOT="Startprogramm wird installiert"
+M_KEYHEAD="Produktschlüssel von Windows 98"; M_KEYTEXT="Er steht auf dem Echtheitszertifikat oder der CD-Hülle. Windows prüft ihn selbst.
+Diese CD ist eine %s: Ein Schlüssel der anderen Ausgabe wird abgelehnt.
+Eingabetaste allein: weiter, ohne die Installation von Windows abzuschließen."
+M_KEY="Schlüssel (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX)"; M_BADFORM="Es müssen fünf Gruppen mit je fünf Zeichen sein."; M_REFUSED="Windows 98 nimmt diesen Schlüssel nicht an."
+M_WIN98="Windows 98 wird installiert. Das kann auf dem 701 lange dauern: Bitte am Netzteil lassen."
+M_NOWIN="Windows 98 ist nicht vollständig installiert. Vom Stick starten und 3 wählen, um fortzufahren."
+M_FAIL="Fehler:"; M_LOG="Einzelheiten in"; M_DONE="Installation abgeschlossen. USB-Stick abziehen und die Eingabetaste drücken."
+M_ENTER="Eingabetaste drücken."; M_OEM="OEM-Ausgabe (mit einem PC verkauft)"; M_SHOP="Ladenausgabe";;
+es) KEYS=es; M_CHECK="Windows comprueba la clave"; ERASE=BORRAR
+M_TRY="Probar Windows 98 sin instalar nada"; M_ALL="Instalar en el disco interno (BORRA ese disco)"; M_WIN="Instalar solo Windows 98 (sistema ya instalado)"
+M_CHOICE="Su elección"; M_AUTO="Sin respuesta, la prueba empieza en %s segundos."
+M_NODISK="No se encontró ningún disco interno."; M_DISK="Disco de destino"; M_WHICH="Número del disco"
+M_WARN="Se BORRARÁ TODO el contenido de este disco, sin vuelta atrás:"; M_TYPE="Para continuar, escriba %s (otra cosa: cancelar):"
+M_CANCEL="Cancelado, no se ha cambiado nada."; M_PART="Preparando el disco"; M_COPY="Copiando el sistema"; M_BOOT="Instalando el arranque"
+M_KEYHEAD="Clave de producto de Windows 98"; M_KEYTEXT="Está en el certificado o en la funda del CD. El propio Windows la comprueba.
+Este CD es una edición %s: se rechaza una clave de la otra edición.
+Intro sin escribir nada: seguir sin terminar la instalación de Windows."
+M_KEY="Clave (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX)"; M_BADFORM="Son cinco grupos de cinco letras o cifras."; M_REFUSED="Windows 98 no acepta esta clave."
+M_WIN98="Instalando Windows 98. Puede tardar mucho en el 701: déjelo enchufado."
+M_NOWIN="Windows 98 no está instalado del todo. Arranque con la memoria USB y elija 3 para seguir."
+M_FAIL="Error:"; M_LOG="Detalles en"; M_DONE="Instalación terminada. Quite la memoria USB y pulse Intro para reiniciar."
+M_ENTER="Pulse Intro."; M_OEM="OEM (vendida con un PC)"; M_SHOP="de tienda";;
+it) KEYS=it; M_CHECK="Windows controlla il codice"; ERASE=CANCELLA
+M_TRY="Provare Windows 98 senza installare nulla"; M_ALL="Installare sul disco interno (CANCELLA il disco)"; M_WIN="Installare solo Windows 98 (sistema già installato)"
+M_CHOICE="Scelta"; M_AUTO="Senza risposta, la prova parte tra %s secondi."
+M_NODISK="Nessun disco interno trovato."; M_DISK="Disco di destinazione"; M_WHICH="Numero del disco"
+M_WARN="TUTTO il contenuto di questo disco sarà CANCELLATO, senza ritorno:"; M_TYPE="Per continuare scrivere %s (altro: annulla):"
+M_CANCEL="Annullato, nulla è stato modificato."; M_PART="Preparazione del disco"; M_COPY="Copia del sistema"; M_BOOT="Installazione dell'avvio"
+M_KEYHEAD="Codice Product Key di Windows 98"; M_KEYTEXT="È sul certificato o sulla custodia del CD. Lo controlla Windows stesso.
+Questo CD è un'edizione %s: un codice dell'altra edizione viene rifiutato.
+Solo Invio: continuare senza completare l'installazione di Windows."
+M_KEY="Codice (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX)"; M_BADFORM="Servono cinque gruppi di cinque lettere o cifre."; M_REFUSED="Windows 98 non accetta questo codice."
+M_WIN98="Installazione di Windows 98. Sul 701 può durare a lungo: lasciarlo collegato alla corrente."
+M_NOWIN="Windows 98 non è installato del tutto. Riavviare dalla chiavetta e scegliere 3 per riprendere."
+M_FAIL="Errore:"; M_LOG="Dettagli in"; M_DONE="Installazione terminata. Togliere la chiavetta USB e premere Invio per riavviare."
+M_ENTER="Premere Invio."; M_OEM="OEM (venduta con un PC)"; M_SHOP="da negozio";;
+*) KEYS=us; M_CHECK="Windows checks the key"; ERASE=ERASE
+M_TRY="Try Windows 98, install nothing"; M_ALL="Install on the internal disk (ERASES that disk)"; M_WIN="Install only Windows 98 (system already installed)"
+M_CHOICE="Your choice"; M_AUTO="Without an answer, the trial starts in %s seconds."
+M_NODISK="No internal disk found."; M_DISK="Target disk"; M_WHICH="Number of the disk"
+M_WARN="EVERYTHING on this disk will be ERASED, for good:"; M_TYPE="To go on, type %s (anything else: cancel):"
+M_CANCEL="Cancelled, nothing was changed."; M_PART="Preparing the disk"; M_COPY="Copying the system"; M_BOOT="Installing the boot program"
+M_KEYHEAD="Windows 98 product key"; M_KEYTEXT="It is on the certificate or the sleeve of the CD. Windows itself checks it.
+This CD is %s: a key of the other edition is refused.
+Enter alone: go on without finishing the installation of Windows."
+M_KEY="Key (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX)"; M_BADFORM="It has five groups of five letters or digits."; M_REFUSED="Windows 98 does not accept this key."
+M_WIN98="Installing Windows 98. This can take long on the 701: leave it plugged in."
+M_NOWIN="Windows 98 is not completely installed. Start from the stick and choose 3 to go on."
+M_FAIL="Failed:"; M_LOG="Details in"; M_DONE="Installation finished. Remove the USB stick, then press Enter to restart."
+M_ENTER="Press Enter."; M_OEM="an OEM edition (sold with a PC)"; M_SHOP="a retail edition";;
+esac
+}
+
+page() { printf '\033[0;1;37;44m\033[2J\033[H\n  Windows 98  -  Eee PC 701\n  =========================\n\n'; }
+ask() { printf '  %s : ' "$1"; IFS= read -r A || A=; }
+key() {	# key seconds: one key without Enter, or nothing when the time is over (sh has no read -t)
+	stty -icanon min 0 time $(($1 * 10)); A=$(dd bs=1 count=1 2>/dev/null); stty icanon min 1 time 0; echo
+	# the top row of a French keyboard gives these without Shift
+	case $A in '&') A=1;; 'é') A=2;; '"') A=3;; "'") A=4;; '(') A=5;; esac
+}
+bar() {	# bar percent text
+	n=$(($1 * 40 / 100)); f=; i=0
+	while [ $i -lt 40 ]; do if [ $i -lt $n ]; then f="$f#"; else f="$f."; fi; i=$((i + 1)); done
+	printf '\r  [%s] %3d %%  %-20.20s' "$f" "$1" "$2"
+}
+step() { printf '\n  %s...\n' "$1"; echo "$(date '+%H:%M:%S') $1" >>$LOG; }
+fail() {
+	printf '\n\n  %s %s\n  %s %s\n\n' "$M_FAIL" "$1" "$M_LOG" "$LOG"; echo "FAILED: $1" >>$LOG
+	cd /; umount $T 2>/dev/null; ask "$M_ENTER"; return 1
+}
+
+root_disk() { sysctl -n kern.root_device; }
+sectors() { dmesg | sed -n "s/^.*[] ]$1: .* x \([0-9][0-9]*\) sectors\$/\1/p" | tail -n 1; }
+model() { dmesg | sed -n "s/^.*[] ]$1: <\(.*\)>.*/\1/p" | tail -n 1 | tr -s ' ' | cut -c1-40; }
+disks() {	# from what the kernel said, without touching a disk
+	for d in $(sysctl -n hw.disknames); do
+		case $d in wd[0-9]|ld[0-9]|sd[0-9]) ;; *) continue;; esac
+		[ "$d" != "$(root_disk)" ] || continue
+		s=$(sectors "$d"); [ -n "$s" ] && [ "$s" -gt 6000000 ] && echo "$d"
+	done
+}
+choose_disk() {	# D
+	L=$(disks); [ -n "$L" ] || { printf '  %s\n\n' "$M_NODISK"; ask "$M_ENTER"; return 1; }
+	printf '  %s :\n\n' "$M_DISK"; i=0
+	for d in $L; do i=$((i + 1)); printf '    %d. %s, %d MB (%s)\n' $i "$(model "$d")" $(($(sectors "$d") / 2048)) "$d"; done
+	echo; D=
+	if [ $i -eq 1 ]; then D=$L; return 0; fi
+	printf '  %s : ' "$M_WHICH"; key 25; i=0
+	for d in $L; do i=$((i + 1)); [ "$A" = $i ] && D=$d; done
+	[ -n "$D" ] || { printf '\n  %s\n' "$M_CANCEL"; ask "$M_ENTER"; return 1; }
+}
+
+prepare_disk() {
+	mount | grep -q "^/dev/$D[a-p] " && { echo "$D is mounted" >>$LOG; return 1; }
+	S=$(sectors "$D"); B=2048; W=$((256 * 2048)); R=$((S - B - W))
+	# A disk that has the layout already only gets a new file system: fewer writes, and
+	# repeated changes of the label have hung the 701.
+	if ! disklabel "$D" 2>/dev/null | grep -q "^label: win98disk"; then
+		fdisk -f -u -0 -s 169/$B/$((S - B)) "$D" >>$LOG 2>&1 || return 1
+		fdisk -f -a -0 "$D" >>$LOG 2>&1
+		fdisk -f -c /usr/mdec/mbr "$D" >>$LOG 2>&1
+		dd if=/dev/r${D}d of=/tmp/mbr bs=512 count=1 2>/dev/null &&
+		dd if=$MBR of=/tmp/mbr bs=440 count=1 conv=notrunc 2>/dev/null &&
+		printf '\200\376\377\377\251\376\377\377' | dd of=/tmp/mbr bs=1 seek=446 conv=notrunc 2>/dev/null &&
+		dd if=/tmp/mbr of=/dev/r${D}d bs=512 count=1 2>/dev/null || return 1
+		cat >/tmp/label <<F
+type: ESDI
+disk: win98
+label: win98disk
+flags:
+bytes/sector: 512
+sectors/track: 63
+tracks/cylinder: 255
+sectors/cylinder: 16065
+cylinders: $((S / 16065))
+total sectors: $S
+rpm: 3600
+interleave: 1
+16 partitions:
+ a: $R $B 4.2BSD 0 0 0
+ b: $W $((B + R)) swap
+ c: $((S - B)) $B unused 0 0
+ d: $S 0 unused 0 0
+F
+		disklabel -R -r "$D" /tmp/label >>$LOG 2>&1 || return 1
+	fi
+	newfs -O 2 -b 16384 -f 2048 -i 16384 "/dev/r${D}a" >>$LOG 2>&1 || return 1
+	mount -o log,noatime "/dev/${D}a" $T 2>>$LOG
+}
+
+used() { df -k "$1" | awk 'NR == 2 { print $3 }'; }
+copy_list() {	# copy_list file kilobytes: what the file names, from / to the disk, with a bar
+	from=$(used $T); rm -f /tmp/pax.code
+	(cd / && pax -rw -pe -d $T <"$1" 2>>$LOG; echo $? >/tmp/pax.code) &
+	while [ ! -s /tmp/pax.code ]; do
+		sleep 2; n=$((($(used $T) - from) * 100 / ($2 + 1))); [ $n -le 99 ] || n=99; bar $n ""
+	done
+	wait; bar 100 ""; echo
+	return "$(cat /tmp/pax.code)"
+}
+
+copy_system() {
+	cd / || return 1
+	find . \( -path ./tmp -o -path ./proc -o -path ./kern -o -path ./dev -o -path ./mnt -o -path ./cd -o -path .$PREPARED \
+	    -o -path './var/run/*' -o -path './var/log/*' -o -path './var/tmp/*' -o -path ./etc/win98-live -o -path ./lost+found \) -prune -o -print >/var/tmp/list 2>>$LOG
+	[ "$(wc -l </var/tmp/list)" -gt 1000 ] || return 1
+	copy_list /var/tmp/list $(($(used /) - $(du -sk /cd $PREPARED 2>/dev/null | awk '{ n += $1 } END { print n + 0 }')))
+	code=$?
+	rm -f /var/tmp/list
+	[ $code = 0 ] || return 1
+	mkdir -p $T/tmp $T/proc $T/kern $T/dev $T/mnt $T/var/log $T/var/run $T/var/tmp; chmod 1777 $T/tmp $T/var/tmp
+	cat /dev/MAKEDEV >$T/dev/MAKEDEV; [ ! -f /dev/MAKEDEV.local ] || cat /dev/MAKEDEV.local >$T/dev/MAKEDEV.local
+	(cd $T/dev && sh MAKEDEV all) >>$LOG 2>&1
+	chgrp wheel $T/dev/video[01] 2>/dev/null; chmod 660 $T/dev/video[01] 2>/dev/null
+	for f in messages authlog lastlog wtmp; do : >$T/var/log/$f; done
+	# this stick's own keys are not those of every computer it installs
+	rm -f $T/etc/ssh/ssh_host_*
+	sed -i '/^win98live=/d' $T/etc/rc.conf
+	sed -i 's/^encoding .*/encoding '$KEYS'/' $T/etc/wscons.conf
+	is_701 || sed -i '/^vfs.wapbl.flush_disk_cache/d' $T/etc/sysctl.conf
+	cat >$T/boot.cfg <<B
+banner=Windows 98 (NetBSD)
+timeout=1
+default=1
+menu=Windows 98:$(is_701 || echo 'vesa 800x600x32;')boot netbsd
+menu=NetBSD GENERIC:boot netbsd.generic
+menu=Single user:boot netbsd -s
+B
+}
+
+install_boot() {
+	cp /usr/mdec/boot $T/boot
+	sync
+	installboot -v -o timeout=1,console=pc "/dev/r${D}a" /usr/mdec/bootxx_ffsv2 >>$LOG 2>&1
+}
+
+ask_key() {	# K: a key that Windows accepted, or nothing. The disk is not touched yet.
+	K=; [ -f $ISO ] && [ -f $PREPARED/record.json ] || return 0
+	EDITION=$M_OEM; [ "$(cat $PREPARED/product)" = 1 ] && EDITION=$M_SHOP
+	while :; do
+		page; printf '  %s\n\n' "$M_KEYHEAD"; printf "$M_KEYTEXT\n\n" "$EDITION" | sed 's/^/  /'
+		ask "$M_KEY"; K=$(echo "$A" | tr a-z A-Z | tr -d ' '); A=
+		if [ -z "$K" ]; then printf '\n  %s\n\n' "$M_NOWIN"; ask "$M_ENTER"; return 0; fi
+		echo "$K" | grep -Eq '^[0-9A-Z]{5}(-[0-9A-Z]{5}){4}$' || { printf '\n  %s\n' "$M_BADFORM"; ask "$M_ENTER"; continue; }
+		printf '\n  %s...\n' "$M_CHECK"
+		echo "$K" | python3 $SETUP98 check $ISO $PREPARED >>$LOG 2>&1
+		case $? in
+		0)	return 0;;
+		3)	printf '\n  %s\n' "$M_REFUSED"; ask "$M_ENTER";;
+		*)	printf '\n  %s %s\n' "$M_FAIL" "$(tail -n 1 $LOG | cut -c1-200)"; ask "$M_ENTER";;
+		esac
+	done
+}
+
+install_windows() {	# the system is in $T, the key in K
+	[ -n "$K" ] || return 0
+	USER98=$(awk -F: '$3 == 1000 { print $1; exit }' $T/etc/passwd); H=$T/home/$USER98/win98
+	step "$M_WIN98"
+	rm -rf "$T$PREPARED" "$H.new"; mkdir -p "$H.new"
+	(cd / && find .$PREPARED -print) >/var/tmp/list
+	copy_list /var/tmp/list "$(du -sk $PREPARED | cut -f1)" || { rm -rf "$T$PREPARED"; fail "pax"; return 1; }
+	{ echo "$K" | TMPDIR=$T/var/tmp python3 $SETUP98 install $ISO $T$PREPARED "$H.new/C" 2>&1; echo $? >/tmp/setup.code; } |
+	    while IFS= read -r l; do
+		case $l in "progress: "*) bar "${l#progress: }" "";; *) echo "$l" >>$LOG;; esac
+	    done
+	K=; echo; rm -rf "$T$PREPARED"
+	[ "$(cat /tmp/setup.code)" = 0 ] || { rm -rf "$H.new"; cp $LOG $T/var/log/; fail "$(tail -n 1 $LOG | cut -c1-200)"; return 1; }
+	# the folder of the trial makes way for the real one
+	rm -rf "$H"; mv "$H.new" "$H"; chown -R "$USER98:users" "$H"
+}
+
+finish() {
+	cp $LOG $T/var/log/ 2>/dev/null; cd /; sync
+	umount $T || fail "umount $T" || return 1
+	page; printf '  %s\n' "$M_DONE"; ask ""
+	shutdown -r now; sleep 60
+}
+
+[ -z "${WIN98_LIBRARY:-}" ] || return 0	# make-stick.sh wants the functions only
+: >>$LOG
+page
+printf '    1. English\n    2. Français\n    3. Deutsch\n    4. Español\n    5. Italiano\n\n'
+DEFAULT=$(cat /etc/win98-language 2>/dev/null || echo en)
+printf '  [%s] : ' "$DEFAULT"; key 15
+case $A in 1) X=en;; 2) X=fr;; 3) X=de;; 4) X=es;; 5) X=it;; *) X=$DEFAULT;; esac
+texts $X
+wsconsctl -k -w encoding=$KEYS >/dev/null 2>&1
+while :; do
+	page
+	printf '    1. %s\n    2. %s\n    3. %s\n\n' "$M_TRY" "$M_ALL" "$M_WIN"; printf "  $M_AUTO\n\n" 25
+	printf '  %s : ' "$M_CHOICE"; key 25
+	case $A in
+	1|'')	printf '\033[0m\033[2J\033[H'; exit 0;;
+	2)	page; choose_disk || continue
+		printf '  %s\n\n    %s, %d MB (%s)\n\n' "$M_WARN" "$(model "$D")" $(($(sectors "$D") / 2048)) "$D"
+		printf "  $M_TYPE " "$ERASE"; IFS= read -r A || A=
+		[ "$(echo "$A" | tr 'a-zö' 'A-ZÖ')" = "$ERASE" ] || { printf '\n  %s\n' "$M_CANCEL"; ask "$M_ENTER"; continue; }
+		ask_key
+		page; echo "== $(date) $D $(model "$D")" >>$LOG
+		step "$M_PART"; prepare_disk || { fail "$M_PART"; continue; }
+		step "$M_COPY"; copy_system || { fail "$M_COPY"; continue; }
+		step "$M_BOOT"; install_boot || { fail "$M_BOOT"; continue; }
+		install_windows || continue
+		finish;;
+	3)	page; choose_disk || continue
+		ask_key; [ -n "$K" ] || continue
+		page
+		fsck_ffs -p "/dev/r${D}a" >>$LOG 2>&1
+		mount -o log,noatime "/dev/${D}a" $T 2>>$LOG && [ -x $T/usr/local/bin/win98 ] || { fail "$D"; continue; }
+		install_windows || continue
+		finish;;
+	esac
+done

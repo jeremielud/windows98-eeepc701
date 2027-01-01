@@ -1,0 +1,16 @@
+#!/bin/sh
+#
+# PROVIDE: win98rc
+# REQUIRE: LOGIN
+#
+# The speed of the processor that EEEPC.EXE was told to keep.
+$_rc_subr_loaded . /etc/rc.subr
+name="win98rc"
+start_cmd="win98rc_start"
+stop_cmd=":"
+win98rc_start()
+{
+	[ ! -s /var/db/win98-fsb ] || /usr/local/libexec/eee98 boot &
+}
+load_rc_config $name
+run_rc_command "$1"

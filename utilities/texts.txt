@@ -1,0 +1,73 @@
+# Texts of the utilities: name, then English, French, German, Spanish, Italian. \n is a new line.
+Name|Network|Réseau|Netzwerk|Red|Rete
+Signal|Signal|Signal|Signal|Señal|Segnale
+Security|Security|Sécurité|Sicherheit|Seguridad|Protezione
+WifiTitle|Wireless Network|Connexion Wi-Fi|WLAN-Verbindung|Conexión Wi-Fi|Connessione Wi-Fi
+Password|&Password:|&Mot de passe :|&Kennwort:|C&ontraseña:|&Password:
+Show|S&how|&Afficher|An&zeigen|&Mostrar|&Mostra
+Search|&Search|&Rechercher|&Suchen|&Buscar|&Cerca
+Connect|&Connect|Se &connecter|&Verbinden|&Conectar|C&onnetti
+Close|Close|Fermer|Schließen|Cerrar|Chiudi
+Starting|One moment...|Un instant...|Einen Moment...|Un momento...|Un momento...
+Searching|Looking for networks...|Recherche des réseaux...|Netzwerke werden gesucht...|Buscando redes...|Ricerca delle reti...
+Excellent|Excellent|Excellent|Sehr gut|Excelente|Ottimo
+Good|Good|Bon|Gut|Buena|Buono
+Fair|Fair|Moyen|Mittel|Regular|Medio
+Weak|Weak|Faible|Schwach|Débil|Debole
+Open|Open|Ouvert|Offen|Abierta|Aperta
+Protected|Protected|Protégé|Geschützt|Protegida|Protetta
+Other|Not supported|Non pris en charge|Nicht unterstützt|No compatible|Non supportata
+Connected|Connected to |Connecté à |Verbunden mit |Conectado a |Connesso a 
+Address|Address: |Adresse : |Adresse: |Dirección: |Indirizzo: 
+NoAddress|No address yet|Pas encore d'adresse|Noch keine Adresse|Aún sin dirección|Ancora nessun indirizzo
+NotConnected|Not connected. Choose a network.|Non connecté. Choisissez un réseau.|Nicht verbunden. Wählen Sie ein Netzwerk.|No conectado. Elija una red.|Non connesso. Scegliere una rete.
+Cable|Network cable: |Câble réseau : |Netzwerkkabel: |Cable de red: |Cavo di rete: 
+NoCard|The wireless card is off. Press Fn+F2, or at startup F2:\nAdvanced, Onboard Devices, Onboard WLAN = Enabled.|La carte Wi-Fi est coupée. Touches Fn+F2, ou F2 au démarrage :\nAdvanced, Onboard Devices, Onboard WLAN = Enabled.|Die WLAN-Karte ist aus. Fn+F2 drücken, oder beim Start F2:\nAdvanced, Onboard Devices, Onboard WLAN = Enabled.|La tarjeta Wi-Fi está apagada. Pulse Fn+F2, o F2 al arrancar:\nAdvanced, Onboard Devices, Onboard WLAN = Enabled.|La scheda Wi-Fi è spenta. Premere Fn+F2, o F2 all'avvio:\nAdvanced, Onboard Devices, Onboard WLAN = Enabled.
+NoSupplicant|The card is there, but wpa_supplicant is not running in NetBSD.|La carte est là, mais wpa_supplicant ne tourne pas dans NetBSD.|Die Karte ist da, aber wpa_supplicant läuft in NetBSD nicht.|La tarjeta está, pero wpa_supplicant no funciona en NetBSD.|La scheda c'è, ma wpa_supplicant non è attivo in NetBSD.
+NoRights|NetBSD refuses access to the wireless card.\nwpa_supplicant.conf needs ctrl_interface_group=wheel.|NetBSD refuse l'accès au Wi-Fi.\nIl faut ctrl_interface_group=wheel dans wpa_supplicant.conf.|NetBSD verweigert den Zugriff auf das WLAN.\nwpa_supplicant.conf braucht ctrl_interface_group=wheel.|NetBSD deniega el acceso al Wi-Fi.\nwpa_supplicant.conf necesita ctrl_interface_group=wheel.|NetBSD nega l'accesso al Wi-Fi.\nIn wpa_supplicant.conf serve ctrl_interface_group=wheel.
+NoHost|NetBSD does not answer. Windows must be started by win98.|NetBSD ne répond pas. Windows doit être lancé par win98.|NetBSD antwortet nicht. Windows muss mit win98 gestartet werden.|NetBSD no responde. Windows debe iniciarse con win98.|NetBSD non risponde. Windows va avviato con win98.
+Trying|Connecting to |Connexion à |Verbindung mit |Conectando a |Connessione a 
+GettingAddress|Connected, asking for an address...|Connecté, demande d'une adresse...|Verbunden, Adresse wird angefordert...|Conectado, solicitando dirección...|Connesso, richiesta di un indirizzo...
+Refused|The password was refused.|Mot de passe refusé.|Das Kennwort wurde abgelehnt.|Contraseña rechazada.|Password rifiutata.
+TooLong|The network does not answer. Check the password and the distance.|Le réseau ne répond pas. Vérifiez le mot de passe et la distance.|Das Netzwerk antwortet nicht. Prüfen Sie Kennwort und Entfernung.|La red no responde. Compruebe la contraseña y la distancia.|La rete non risponde. Controllare la password e la distanza.
+NotSaved|Connected, but NetBSD could not save this network: it will have to be entered again after the next start.|Connecté, mais NetBSD n'a pas pu enregistrer ce réseau : il faudra recommencer au prochain démarrage.|Verbunden, aber NetBSD konnte das Netzwerk nicht speichern: Es muss beim nächsten Start neu eingegeben werden.|Conectado, pero NetBSD no pudo guardar esta red: habrá que introducirla de nuevo en el próximo arranque.|Connesso, ma NetBSD non ha potuto salvare la rete: andrà inserita di nuovo al prossimo avvio.
+Short|A password has 8 to 63 characters, without accents.|Le mot de passe a de 8 à 63 caractères, sans accents.|Ein Kennwort hat 8 bis 63 Zeichen, ohne Umlaute.|La contraseña tiene de 8 a 63 caracteres, sin acentos.|La password ha da 8 a 63 caratteri, senza accenti.
+Unsupported|This kind of security is not supported.|Ce type de sécurité n'est pas pris en charge.|Diese Art der Sicherheit wird nicht unterstützt.|Este tipo de seguridad no es compatible.|Questo tipo di protezione non è supportato.
+None|No network found.|Aucun réseau trouvé.|Kein Netzwerk gefunden.|No se encontró ninguna red.|Nessuna rete trovata.
+SettingsTitle|Eee PC Settings|Réglages Eee PC|Eee PC-Einstellungen|Configuración del Eee PC|Impostazioni Eee PC
+Screen|Screen|Écran|Bildschirm|Pantalla|Schermo
+Resolution|&Resolution:|&Résolution :|&Auflösung:|&Resolución:|&Risoluzione:
+Brightness|&Brightness:|&Luminosité :|&Helligkeit:|&Brillo:|&Luminosità:
+Native|(the screen of the 701)|(l'écran du 701)|(Bildschirm des 701)|(la pantalla del 701)|(lo schermo del 701)
+Processor|Processor|Processeur|Prozessor|Procesador|Processore
+Speed|&Speed:|&Vitesse :|&Takt:|&Velocidad:|&Velocità:
+Saving|battery|batterie|Akku|batería|batteria
+Full|full speed|pleine vitesse|volle Leistung|máxima|massima
+Bus|bus |bus |FSB |bus |bus 
+Always|Use this speed at every s&tart|&Garder cette vitesse au démarrage|Takt bei jedem S&tart verwenden|Usar al &arrancar|Usa a ogni avv&io
+Apply|&Apply|A&ppliquer|Ü&bernehmen|A&plicar|A&pplica
+Now|Now: |Actuel : |Jetzt: |Ahora: |Ora: 
+Temperature|Temperature: |Température : |Temperatur: |Temperatura: |Temperatura: 
+Fan|Fan: |Ventilateur : |Lüfter: |Ventilador: |Ventola: 
+RPM| rpm| tr/min| U/min| rpm| giri/min
+Not701|Only available on an Eee PC 701.|Disponible seulement sur un Eee PC 701.|Nur auf einem Eee PC 701 verfügbar.|Solo disponible en un Eee PC 701.|Disponibile solo su un Eee PC 701.
+NoClock|The clock chip does not answer.|Le générateur d'horloge ne répond pas.|Der Taktgeber antwortet nicht.|El generador de reloj no responde.|Il generatore di clock non risponde.
+SpeedFailed|The speed could not be changed:|La vitesse n'a pas pu être changée :|Der Takt konnte nicht geändert werden:|No se pudo cambiar la velocidad:|Impossibile cambiare la velocità:
+SpeedAsk|Save your work first: if the computer does not stand this speed, it stops and has to be switched off and on again.\n\nChange the speed now?|Enregistrez d'abord votre travail : si l'ordinateur ne supporte pas cette vitesse, il se fige et il faut l'éteindre puis le rallumer.\n\nChanger la vitesse maintenant ?|Speichern Sie zuerst Ihre Arbeit: Verträgt der Computer diesen Takt nicht, bleibt er stehen und muss aus- und wieder eingeschaltet werden.\n\nTakt jetzt ändern?|Guarde primero su trabajo: si el equipo no soporta esta velocidad, se bloqueará y habrá que apagarlo y encenderlo.\n\n¿Cambiar la velocidad ahora?|Salvare prima il lavoro: se il computer non regge questa velocità, si blocca e va spento e riacceso.\n\nCambiare la velocità adesso?
+ModeFailed|This resolution could not be set.|Cette résolution n'a pas pu être appliquée.|Diese Auflösung konnte nicht eingestellt werden.|No se pudo aplicar esta resolución.|Impossibile impostare questa risoluzione.
+WifiButton|&Wi-Fi...|&Wi-Fi...|&WLAN...|&Wi-Fi...|&Wi-Fi...
+CameraButton|Ca&mera...|&Caméra...|&Kamera...|Cá&mara...|&Fotocamera...
+VolumeButton|V&olume...|V&olume...|Lautst&ärke...|Vol&umen...|V&olume...
+RecorderButton|Microp&hone...|&Micro...|&Mikrofon...|Micró&fono...|Microfo&no...
+OffButton|Shut &down...|&Éteindre...|Aus&schalten...|Apa&gar...|Sp&egni...
+OffAsk|Switch the computer off?|Éteindre l'ordinateur ?|Computer ausschalten?|¿Apagar el equipo?|Spegnere il computer?
+CameraTitle|Camera|Caméra|Kamera|Cámara|Fotocamera
+Photo|&Photo|&Photo|&Foto|&Foto|&Foto
+Film|&Record|&Filmer|Auf&nehmen|&Grabar|&Registra
+StopFilm|&Stop|&Arrêter|&Stopp|&Parar|&Ferma
+NoCamera|No camera. At startup, press F2: Advanced, Onboard Devices, Onboard Camera = Enabled.|Pas de caméra. Au démarrage, touche F2 : Advanced, Onboard Devices, Onboard Camera = Enabled.|Keine Kamera. Beim Start F2 drücken: Advanced, Onboard Devices, Onboard Camera = Enabled.|No hay cámara. Al arrancar, pulse F2: Advanced, Onboard Devices, Onboard Camera = Enabled.|Nessuna fotocamera. All'avvio premere F2: Advanced, Onboard Devices, Onboard Camera = Enabled.
+CameraFormat|This camera has no picture format that is supported.|Cette caméra n'a aucun format d'image pris en charge.|Diese Kamera hat kein unterstütztes Bildformat.|Esta cámara no tiene un formato de imagen compatible.|Questa fotocamera non ha un formato immagine supportato.
+Saved|Saved: |Enregistré : |Gespeichert: |Guardado: |Salvato: 
+NotWritten|The file could not be written.|Le fichier n'a pas pu être écrit.|Die Datei konnte nicht geschrieben werden.|No se pudo escribir el archivo.|Impossibile scrivere il file.
+Filming|Recording |Enregistrement |Aufnahme |Grabando |Registrazione 
+NoSound| (no sound)| (sans son)| (ohne Ton)| (sin sonido)| (senza audio)

@@ -1,0 +1,8 @@
+src/fiber_i386.S
+tools/host_netbsd_cpu.cpp
+tools/netbsd_bridge.S
+tools/host_network/discovery.cpp
+tools/host_network/service.cpp
+tools/netbsd_no_smb.cpp
+tools/host_state_alloc_linux.cpp
+tools/neo98_cli.cpp

@@ -35,6 +35,10 @@
 
 #define REFUSED 71	/* win98 said why itself */
 
+#ifndef HELPER
+#define HELPER "/usr/local/libexec/host98"
+#endif
+
 static volatile sig_atomic_t child;
 
 static void
@@ -42,6 +46,27 @@ forward(int sig)
 {
 	if (child > 0)
 		kill(child, sig);
+}
+
+/* The helper of WIFI.EXE, EEEPC.EXE and CAMERA.EXE; it goes to the background by itself. */
+static void
+start_helper(const char *drive)
+{
+	char windows[16];
+	pid_t pid;
+	int status;
+
+	if (access(HELPER, X_OK) == -1)
+		return;
+	snprintf(windows, sizeof windows, "%d", (int)getpid());	/* stays the same over exec */
+	if ((pid = fork()) == 0) {
+		closefrom(STDERR_FILENO + 1);
+		execl(HELPER, "host98", drive, windows, (char *)NULL);
+		_exit(1);
+	}
+	if (pid > 0)
+		while (waitpid(pid, &status, 0) == -1 && errno == EINTR)
+			;
 }
 
 /* The console of this login, and only if the user owns it: a login over the
@@ -146,6 +171,7 @@ run(int argc, char **argv, int screen, int keyboard, int mouse)
 	dup2(log, STDERR_FILENO);
 	if (log > STDERR_FILENO)
 		close(log);
+	start_helper(drive);
 	execv(ENGINE, args);
 	err(1, "%s", ENGINE);
 }

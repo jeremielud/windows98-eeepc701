@@ -1,0 +1,72 @@
+# Follow Neo98: every day, when it has a new version, move the port to it, compile, and publish a release.
+# A push to main compiles and publishes as well. No file of Microsoft is needed or published.
+name: Follow Neo98
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency: neo98
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is there a new version of Neo98?
+        id: version
+        run: |
+          read -r have commit < port/NEO98
+          new=$(git ls-remote --tags --refs https://github.com/horvath456/neo98 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -n 1)
+          newest=$(printf '%s\n%s\n' "$have" "$new" | sort -V | tail -n 1)
+          echo "have $have, newest $newest"
+          [ "$newest" = "$have" ] || echo "tag=$newest" >> "$GITHUB_OUTPUT"
+          if [ "$newest" != "$have" ] || [ "${{ github.event_name }}" != schedule ]; then echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Compilers
+        if: steps.version.outputs.go
+        run: sudo apt-get update -q && sudo apt-get install -qy clang-19 lld-19 llvm-19 python3
+      - name: The system libraries of NetBSD
+        if: steps.version.outputs.go
+        run: |
+          mkdir sysroot sets; cd sets
+          url=https://cdn.netbsd.org/pub/NetBSD/NetBSD-11.1/i386/binary/sets
+          curl -sSfO "$url/SHA512"
+          for s in base comp; do
+            curl -sSf --retry 3 -O "$url/$s.tgz"
+            grep "($s.tgz)" SHA512 | sed 's/.*= //' | xargs -I{} echo "{}  $s.tgz" | sha512sum -c
+            tar -xzf $s.tgz -C ../sysroot ./lib ./libexec ./usr/lib ./usr/include 2>/dev/null || tar -xzf $s.tgz -C ../sysroot --exclude=./dev
+          done
+      - name: Neo98 with the port
+        if: steps.version.outputs.go
+        run: ./prepare.sh ${{ steps.version.outputs.tag }}
+      - name: Compile
+        if: steps.version.outputs.go
+        run: scripts/objects.sh && scripts/link-console.sh && scripts/link-cli.sh
+      - name: Keep the new version
+        if: steps.version.outputs.tag
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add port && git commit -m "Neo98 ${{ steps.version.outputs.tag }}" && git push
+      - name: Release
+        if: steps.version.outputs.go
+        run: |
+          console/package.sh
+          v=$(cat build/version)
+          gh release view "$v" >/dev/null 2>&1 && exit 0
+          gh release create "$v" --target "$(git rev-parse HEAD)" --title "$v" \
+            --notes "Compiled automatically with Neo98 $(cut -d' ' -f1 port/NEO98). It has not been tried on a real Eee PC 701: \`win98-update back\` returns to the version before." \
+            build/win98-netbsd-i386.tgz build/SHA256 build/version
+      - name: Say that the port needs a person
+        if: failure() && steps.version.outputs.tag
+        run: |
+          t="The port does not fit Neo98 ${{ steps.version.outputs.tag }}"
+          gh issue list --state open --search "$t in:title" --json title --jq '.[].title' | grep -qxF "$t" ||
+            gh issue create --title "$t" --body "Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

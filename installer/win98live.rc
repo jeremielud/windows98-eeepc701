@@ -1,0 +1,19 @@
+#!/bin/sh
+#
+# PROVIDE: win98live
+# REQUIRE: wscons sysctl mountall
+# BEFORE:  LOGIN
+# KEYWORD: interactive
+#
+# The menu of the USB stick (installer/win98-live).
+$_rc_subr_loaded . /etc/rc.subr
+name="win98live"
+rcvar=$name
+start_cmd="win98live_start"
+stop_cmd=":"
+win98live_start()
+{
+	[ ! -f /etc/win98-live ] || /usr/local/sbin/win98-live </dev/ttyE0 >/dev/ttyE0 2>&1
+}
+load_rc_config $name
+run_rc_command "$1"

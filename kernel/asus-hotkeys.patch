@@ -1,0 +1,45 @@
+--- a/sys/dev/acpi/asus_acpi.c
++++ b/sys/dev/acpi/asus_acpi.c
+@@ -61,6 +61,7 @@
+ 	struct sysctllog	*sc_log;
+ 	int			sc_cfv_mib;
+ 	int			sc_cfvnum_mib;
++	int			sc_event;	/* count << 8 | last key */
+ };
+ 
+ #define ASUS_NOTIFY_WirelessSwitch	0x10
+@@ -203,6 +204,9 @@
+ 
+ 	sc = device_private(self);
+ 
++	/* hw.asus0.event tells programs which hotkey it was. */
++	sc->sc_event = (((sc->sc_event >> 8) + 1) & 0x7fff) << 8 | (notify & 0xff);
++
+ 	if (notify >= ASUS_NOTIFY_BrightnessLow &&
+ 	    notify <= ASUS_NOTIFY_BrightnessHigh) {
+ 		aprint_debug_dev(sc->sc_dev, "brightness %d percent\n",
+@@ -338,15 +342,21 @@
+ 	const struct sysctlnode *node, *node_cfv, *node_ncfv;
+ 	int err, node_mib;
+ 
+-	if (sc->sc_cfvnum == 0)
+-		return;
+-
+ 	err = sysctl_createv(&sc->sc_log, 0, NULL, &node, 0,
+ 	    CTLTYPE_NODE, device_xname(sc->sc_dev), NULL, NULL, 0,
+ 	    NULL, 0, CTL_HW, CTL_CREATE, CTL_EOL);
+ 	if (err)
+ 		goto sysctl_err;
+ 	node_mib = node->sysctl_num;
++	err = sysctl_createv(&sc->sc_log, 0, NULL, NULL,
++	    CTLFLAG_READONLY, CTLTYPE_INT, "event",
++	    SYSCTL_DESCR("Hotkeys so far << 8 | ACPI code of the last one"),
++	    NULL, 0, &sc->sc_event, 0,
++	    CTL_HW, node_mib, CTL_CREATE, CTL_EOL);
++	if (err)
++		goto sysctl_err;
++	if (sc->sc_cfvnum == 0)
++		return;
+ 	err = sysctl_createv(&sc->sc_log, 0, NULL, &node_ncfv,
+ 	    CTLFLAG_READONLY, CTLTYPE_QUAD, "ncfv",
+ 	    SYSCTL_DESCR("Number of CPU frequency/voltage modes"),

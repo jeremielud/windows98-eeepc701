@@ -1,0 +1,26 @@
+#!/bin/sh
+# win98-update [back]: fetch the latest release of windows98-eeepc701 and install it. "back" returns to the one before.
+# The releases follow Neo98 by themselves. They are compiled automatically and not tried on a real 701 first.
+set -eu
+PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH
+R=${WIN98_RELEASES:-https://github.com/jeremielud/windows98-eeepc701/releases/latest/download}
+W=/usr/local/share/win98; OLD=/var/db/win98-previous.tgz; NAME=win98-netbsd-i386.tgz
+[ "$(id -u)" = 0 ] || { echo "run this as root"; exit 1; }
+T=$(mktemp -d /var/tmp/win98.XXXXXX); trap 'rm -rf "$T"' EXIT
+cd "$T"
+have=$(cat $W/version 2>/dev/null || echo none)
+if [ "${1:-}" = back ]; then
+	[ -f $OLD ] || { echo "no version before $have is kept"; exit 1; }
+	tar -xzf $OLD -C /; echo "back from $have to $(cat $W/version)"; exit 0
+fi
+ftp -V -o version "$R/version"
+new=$(cat version)
+[ "$new" != "$have" ] || { echo "$have is the latest version"; exit 0; }
+echo "$have -> $new"
+ftp -V -o $NAME "$R/$NAME"; ftp -V -o SHA256 "$R/SHA256"
+[ "$(sha256 -q $NAME 2>/dev/null || cksum -q -a SHA256 $NAME)" = "$(cut -d' ' -f1 SHA256)" ] || { echo "the download is damaged, nothing was changed"; exit 1; }
+tar -xzf $NAME
+(cd / && tar -czpf $OLD.new usr/local/bin/win98 usr/local/libexec/neo98-console usr/local/libexec/neo98-cli \
+    usr/local/libexec/host98 usr/local/libexec/eee98 usr/local/share/win98) && mv $OLD.new $OLD
+sh win98/install.sh
+echo "$new is installed; it runs from the next start of Windows. To return: win98-update back"

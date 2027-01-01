@@ -7,6 +7,7 @@
 #undef private
 #include "linux_session.h"
 #include "../src/usb_keys.h"
+#include "../src/win98_display_modes.h"
 #include "netbsd_audio.h"
 #include "netbsd_console.h"
 #include <string>
@@ -205,6 +206,15 @@ int main(int argc, char **argv)
     if (!devices.Open()) return 1;
     static Console::Screen screen;
     if (!screen.Open(devices.screen)) return 1;
+    // The size EEEPC.EXE left for this start (utilities/host98.c).
+    if (const char *home = getenv("HOME"); home && !options.desktop_width)
+        if (FILE *f = fopen((std::string(home) + "/.win98-desktop").c_str(), "r"))
+        {
+            unsigned w = 0, h = 0;
+            if (fscanf(f, "%ux%u", &w, &h) == 2 && w >= 640 && w <= 2048 && h >= 400 && h <= 1536) { options.desktop_width = w & ~7u; options.desktop_height = h; }
+            fclose(f);
+        }
+    Win98DisplayModes::PanelMode() = {static_cast<unsigned short>(screen.Width() & ~7), static_cast<unsigned short>(screen.Height()), false};
     if (!options.desktop_width) { options.desktop_width = unsigned(screen.Width()) & ~7u; options.desktop_height = unsigned(screen.Height()); }
     fprintf(stderr, "NEO98 CONSOLE screen=%dx%d desktop=%ux%u\n", screen.Width(), screen.Height(), options.desktop_width, options.desktop_height);
 
@@ -214,6 +224,8 @@ int main(int argc, char **argv)
     X86::Application::SetSessionEndHook(&session_end, EndSession);
     static NetBsdAudio::Device audio;
     audio.Install();
+    static NetBsdAudio::Microphone microphone;
+    microphone.Install();
     if (!session.Start()) return 1;
     User::ShowPointer(true); // nobody else draws one here
 
@@ -288,11 +300,41 @@ int main(int argc, char **argv)
             }
         flush();
     };
+    Console::Hotkeys hotkeys;
+    // The codes of asus_acpi.c in NetBSD and of eeepc-laptop.c in Linux.
+    const auto hotkey = [&](int code) {
+        if (code >= 0x20 && code <= 0x2f)
+        {
+            const int level = Console::Hotkeys::Brightness(screen.Descriptor());
+            screen.Notice(Console::Screen::Sun, level >= 0 ? level : (code & 15) * 100 / 15);
+        }
+        else if (code >= 0x13 && code <= 0x15)
+        {
+            const int level = NetBsdAudio::Loudness();
+            screen.Notice(level < 0 ? Console::Screen::Silent : Console::Screen::Speaker, std::max(0, level));
+        }
+        else if (code == 0x10 || code == 0x11) X86::Application::RequestOpen("C:\\WINDOWS\\WIFI.EXE");
+        else if (code == 0x12) X86::Application::RequestCtrlAltDelete();
+        else if (code >= 0x30 && code <= 0x32) X86::Application::RequestOpen("C:\\WINDOWS\\EEEPC.EXE");
+        else fprintf(stderr, "NEO98 CONSOLE unknown hotkey %02x\n", unsigned(code));
+    };
     tell();
+    const auto volumes = HostVolume::Scan(argc, argv);
+    bool menu_done = !strcasestr(options.exe.c_str(), "PROGMAN.EXE") && !strcasestr(options.exe.c_str(), "EXPLORER.EXE");
     while (running && !interrupted && !session.Finished())
     {
         read_keyboard();
         read_mouse();
+        if (const int code = hotkeys.Take()) hotkey(code);
+        // once for each Windows: the utilities of the Eee PC in its menu
+        if (!menu_done && Console::Milliseconds() - start > 12000)
+        {
+            menu_done = true;
+            const std::string windows = std::string(volumes.drive_c ? volumes.drive_c : HostVolume::DefaultDriveC()) + "/WINDOWS/";
+            if (!access((windows + "EEEMENU.EXE").c_str(), R_OK) && access((windows + "EEEMENU.INI").c_str(), F_OK))
+                X86::Application::RequestOpen("C:\\WINDOWS\\EEEMENU.EXE");
+        }
+        if (screen.NoticeEnded()) force = true;
         const bool idle = session.app->Pump(8) == X86::Application::Idle;
         const bool drawn = User::Render() || force || serial != User::FrameSerial();
         const auto *console = session.app->ConsolePixels();

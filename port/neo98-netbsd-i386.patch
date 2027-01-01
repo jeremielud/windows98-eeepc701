@@ -1,5 +1,5 @@
 diff --git a/src/fiber.cpp b/src/fiber.cpp
-index cf3a642..f7b5659 100644
+index cf3a642b..f7b56595 100644
 --- a/src/fiber.cpp
 +++ b/src/fiber.cpp
 @@ -28,15 +28,18 @@ bool Fiber::Start(Entry function, void *data, unsigned stack_bytes)
@@ -25,12 +25,12 @@ index cf3a642..f7b5659 100644
      asm volatile("mrs %0, fpcr" : "=r"(callee.words[22]));
      asm volatile("mrs %0, fpsr" : "=r"(callee.words[23]));
 diff --git a/src/gdi.cpp b/src/gdi.cpp
-index 00cb2bc..071572f 100644
+index 986e7742..6add7ea4 100644
 --- a/src/gdi.cpp
 +++ b/src/gdi.cpp
-@@ -2,7 +2,7 @@
- #include "gdi.h"
+@@ -3,7 +3,7 @@
  #include <new>
+ #include <stddef.h>
  #include <stdlib.h>
 -#if defined(__APPLE__) || defined(__linux__)
 +#if defined(__APPLE__) || defined(__linux__) || defined(__NetBSD__)
@@ -38,7 +38,7 @@ index 00cb2bc..071572f 100644
  #endif
  #include "gdi_state.h"
 diff --git a/src/gdi_bitmap.inc b/src/gdi_bitmap.inc
-index 80e560f..afccd78 100644
+index 80e560fc..afccd78f 100644
 --- a/src/gdi_bitmap.inc
 +++ b/src/gdi_bitmap.inc
 @@ -28,7 +28,7 @@ struct BitmapStore
@@ -51,7 +51,7 @@ index 80e560f..afccd78 100644
              if (pages > 0 && page > 0)
                  megabytes = (unsigned long long)pages * (unsigned long long)page / 4 >> 20;
 diff --git a/src/gdi_focus_rect.inc b/src/gdi_focus_rect.inc
-index 2f138aa..df9c0ce 100644
+index 2f138aa3..df9c0ce8 100644
 --- a/src/gdi_focus_rect.inc
 +++ b/src/gdi_focus_rect.inc
 @@ -3,7 +3,7 @@
@@ -64,10 +64,10 @@ index 2f138aa..df9c0ce 100644
          const auto origin = DevicePoint(c->current, 0, 0);
          fprintf(stderr, "FOCUS dc=%x rect=%d,%d,%d,%d origin=%d,%d colors=%06x,%06x\n",
 diff --git a/src/host_shared_memory.h b/src/host_shared_memory.h
-index 119083f..756cc0b 100644
+index 72676e53..b5ab800a 100644
 --- a/src/host_shared_memory.h
 +++ b/src/host_shared_memory.h
-@@ -23,7 +23,7 @@
+@@ -24,7 +24,7 @@
  #include <cstdlib>
  #include <cstring>
  #include <unistd.h>
@@ -77,15 +77,15 @@ index 119083f..756cc0b 100644
  #define NEO98_SHARED_MEMORY_FILE 1
  #endif
 diff --git a/src/linux_shared_memory.h b/src/linux_shared_memory.h
-index 8973210..42783a3 100644
+index 345c25da..1ce4252b 100644
 --- a/src/linux_shared_memory.h
 +++ b/src/linux_shared_memory.h
 @@ -2,27 +2,36 @@
  // Back host service pages with a file so native guest processes map the
  // same physical bytes, including allocations made after their fork.
  #pragma once
--#if defined(__linux__) && defined(__x86_64__)
-+#if (defined(__linux__) && defined(__x86_64__)) || (defined(__NetBSD__) && defined(__i386__))
+-#if defined(__linux__)
++#if defined(__linux__) || (defined(__NetBSD__) && defined(__i386__))
 +#define NEO98_MEMORY_FILES 1
  #include <cstdint>
 -#include <linux/memfd.h>
@@ -121,7 +121,7 @@ index 8973210..42783a3 100644
      return host;
  }
  // Saved service blocks may require more than page alignment. Keep them
-@@ -53,6 +62,15 @@ inline bool Find(const void *host, uint64_t bytes, int &fd, uint64_t &offset)
+@@ -56,6 +65,15 @@ inline bool Find(const void *host, uint64_t bytes, int &fd, uint64_t &offset)
      }
      return false;
  }
@@ -138,10 +138,10 @@ index 8973210..42783a3 100644
  {
      for (size_t i = 0; i < blocks.size(); ++i) if (blocks[i].host == host)
 diff --git a/src/truetype_machine.cpp b/src/truetype_machine.cpp
-index 6398820..0a10650 100644
+index 76e663bb..69687bde 100644
 --- a/src/truetype_machine.cpp
 +++ b/src/truetype_machine.cpp
-@@ -17,7 +17,7 @@ constexpr U ImageBase = 0xbff20000;
+@@ -18,7 +18,7 @@ constexpr U ImageBase = 0xbff20000;
  // Thread block and GDT fill one 16 KiB page of the host: under FEXCore a
  // host page with an unmapped guest page in it is closed, and every access to
  // fs:[0] would go through the fault handler.
@@ -150,7 +150,7 @@ index 6398820..0a10650 100644
  // Linux reserves the pages below mmap_min_addr. These are private driver
  // addresses; neither the GDI32 image nor a font refers to their old location.
  constexpr U Tib = 0x30000, Gdt = 0x31000;
-@@ -27,7 +27,11 @@ constexpr U Tib = 0x4000, Gdt = 0x5000;
+@@ -28,7 +28,11 @@ constexpr U Tib = 0x4000, Gdt = 0x5000;
  constexpr U Traps = 0x10000, TrapBytes = 0x10000, Return = Traps + TrapBytes - 16;
  constexpr U StackBase = 0x100000, StackBytes = 0x100000;
  constexpr U HeapBase = 0x01000000, HeapLimit = 0x11000000, HeapStep = 0x100000;
@@ -163,7 +163,7 @@ index 6398820..0a10650 100644
  
  struct Shared
 diff --git a/src/user_scroll_family_draw.inc b/src/user_scroll_family_draw.inc
-index 77a4a5f..e49c4eb 100644
+index 77a4a5f8..e49c4eb7 100644
 --- a/src/user_scroll_family_draw.inc
 +++ b/src/user_scroll_family_draw.inc
 @@ -53,6 +53,27 @@ bool ScrollControlGeometry(HWND h,const Window &w,Gdi::RECT &rect,
@@ -203,7 +203,7 @@ index 77a4a5f..e49c4eb 100644
     Fill({x,y,x+1,y+1},palette[(x+y)&1?Win98Frame::ColorBtnHighlight:Win98Frame::ColorBtnFace]);};
   struct TrackProvider {
 diff --git a/src/win98_crt_decimal.h b/src/win98_crt_decimal.h
-index 4c32b66..a6ad81e 100644
+index 4c32b665..a6ad81eb 100644
 --- a/src/win98_crt_decimal.h
 +++ b/src/win98_crt_decimal.h
 @@ -2,7 +2,30 @@
@@ -239,10 +239,10 @@ index 4c32b66..a6ad81e 100644
  inline Big Mantissa(const Extended&a){Big v=0;for(int i=4;i>=0;--i)v=(v<<16)|a.w[i];return v;}
  inline Extended Make(Big value,U exponent){Extended r;for(U i=0;i<5;++i){r.w[i]=unsigned(value)&65535;value>>=16;}r.w[5]=exponent;return r;}
 diff --git a/src/win98_display_modes.h b/src/win98_display_modes.h
-index 54e29d5..a04765f 100644
+index 1ae6fcc8..7bc8c6dc 100644
 --- a/src/win98_display_modes.h
 +++ b/src/win98_display_modes.h
-@@ -86,7 +86,13 @@ inline bool SetPanel(int width, int height, bool scaled = false)
+@@ -94,7 +94,13 @@ inline bool SetPanel(int width, int height, bool scaled = false)
  {
      if (width < 0 || height < 0 || width > 16384 || height > 16384) return false;
      if ((width == 0) != (height == 0)) return false;
@@ -258,7 +258,7 @@ index 54e29d5..a04765f 100644
      return true;
  }
 diff --git a/src/win98_kernel_ordinals_b.h b/src/win98_kernel_ordinals_b.h
-index 357d7ee..e349b48 100644
+index 357d7ee2..e349b484 100644
 --- a/src/win98_kernel_ordinals_b.h
 +++ b/src/win98_kernel_ordinals_b.h
 @@ -74,8 +74,15 @@ inline Pair ExtendedMagicDivide(U low, U high, U magic_low, U magic_high, U shif
@@ -278,7 +278,7 @@ index 357d7ee..e349b48 100644
      while (count > 0x1f)
      {
 diff --git a/src/win98_selector_table.h b/src/win98_selector_table.h
-index 1ed2dda..471dac9 100644
+index 1ed2dda6..471dac9a 100644
 --- a/src/win98_selector_table.h
 +++ b/src/win98_selector_table.h
 @@ -26,7 +26,13 @@ struct Table {
@@ -296,10 +296,10 @@ index 1ed2dda..471dac9 100644
      unsigned Map(unsigned pointer, bool arena=false) {
          if(pointer<=0xffff)return pointer;
 diff --git a/src/x86_app.cpp b/src/x86_app.cpp
-index 77d9193..64b5296 100644
+index ec8a4ddc..9a1de50c 100644
 --- a/src/x86_app.cpp
 +++ b/src/x86_app.cpp
-@@ -2357,7 +2357,7 @@ Application::~Application()
+@@ -2360,7 +2360,7 @@ Application::~Application()
      // among it must not keep its bits in this process.
      Gdi::DetachDibLeases(this);
      delete cpu;
@@ -308,7 +308,7 @@ index 77d9193..64b5296 100644
      if (system_vm_shared) LinuxSharedMemory::Free(system_vm_storage);
      else free(system_vm_storage);
  #elif defined(__APPLE__) || defined(__linux__)
-@@ -3804,7 +3804,7 @@ bool Application::Start(const void *exe, unsigned length, const unsigned char *f
+@@ -3831,7 +3831,7 @@ bool Application::Start(const void *exe, unsigned length, const unsigned char *f
      Files::SetClock(&Application::FileClock);
      if (!ConfigureMemory())
          return false;
@@ -318,7 +318,7 @@ index 77d9193..64b5296 100644
      if (!neo98_jit_free_slots())
      {
 diff --git a/src/x86_critical.cpp b/src/x86_critical.cpp
-index 09ca34f..7eb7d6c 100644
+index 09ca34fb..7eb7d6c7 100644
 --- a/src/x86_critical.cpp
 +++ b/src/x86_critical.cpp
 @@ -42,12 +42,12 @@ unsigned char *CriticalChunk(unsigned index, bool create)
@@ -337,10 +337,10 @@ index 09ca34f..7eb7d6c 100644
          {
              block = LinuxSharedMemory::Allocate(Application::CriticalChunkBytes);
 diff --git a/src/x86_dos_vm.cpp b/src/x86_dos_vm.cpp
-index 3422937..e0799e3 100644
+index c9223671..85c2e099 100644
 --- a/src/x86_dos_vm.cpp
 +++ b/src/x86_dos_vm.cpp
-@@ -923,7 +923,7 @@ bool Application::AttachProcessor()
+@@ -936,7 +936,7 @@ bool Application::AttachProcessor()
  {
      if (HasProcessor()) return true;
      if (!dos_vm || !cpu) { Fail("x86 module in a process without a processor"); return false; }
@@ -350,7 +350,7 @@ index 3422937..e0799e3 100644
      if (!neo98_jit_free_slots()) { Fail("No free translation cache slot for another x86 engine"); return false; }
  #endif
 diff --git a/src/x86_gdi.cpp b/src/x86_gdi.cpp
-index f307cd1..22896c3 100644
+index f307cd19..22896c39 100644
 --- a/src/x86_gdi.cpp
 +++ b/src/x86_gdi.cpp
 @@ -876,7 +876,7 @@ bool AnySessionDibHolder(const SessionDib &b)
@@ -381,7 +381,7 @@ index f307cd1..22896c3 100644
  #endif
      free(storage);
 diff --git a/src/x86_host_open.cpp b/src/x86_host_open.cpp
-index 9184b55..d77b275 100644
+index 9184b557..d77b2754 100644
 --- a/src/x86_host_open.cpp
 +++ b/src/x86_host_open.cpp
 @@ -9,7 +9,7 @@
@@ -421,7 +421,7 @@ index 9184b55..d77b275 100644
  {
      if (!path || !*path) return;
 diff --git a/src/x86_memory.cpp b/src/x86_memory.cpp
-index 6fd42c6..943aacb 100644
+index d61dab72..19fd7d1c 100644
 --- a/src/x86_memory.cpp
 +++ b/src/x86_memory.cpp
 @@ -16,6 +16,10 @@
@@ -459,7 +459,7 @@ index 6fd42c6..943aacb 100644
      // copies in and out at every guest entry, a megabyte twice per API call.
      if (ProcessCpuBackend() == CpuBackend::Native)
 diff --git a/src/x86_memory_status.inc b/src/x86_memory_status.inc
-index 80fc2f3..edc31b2 100644
+index 80fc2f39..edc31b20 100644
 --- a/src/x86_memory_status.inc
 +++ b/src/x86_memory_status.inc
 @@ -25,6 +25,9 @@ bool PlatformMemoryPages(unsigned&physical,unsigned&free){
@@ -473,7 +473,7 @@ index 80fc2f3..edc31b2 100644
   if(available>total)available=total;total>>=12;available>>=12;if(!total||total>0xffffffffull)return false;
   physical=unsigned(total);free=unsigned(available);return true;
 diff --git a/src/x86_modules.cpp b/src/x86_modules.cpp
-index 0e319f6..f984439 100644
+index 0e319f68..f9844398 100644
 --- a/src/x86_modules.cpp
 +++ b/src/x86_modules.cpp
 @@ -600,6 +600,12 @@ unsigned Application::LoadModule(const char *input, unsigned parent)
@@ -499,7 +499,7 @@ index 0e319f6..f984439 100644
                          {
                              base = candidate;
 diff --git a/src/x86_session_arena.cpp b/src/x86_session_arena.cpp
-index 4b39ebe..6f850d0 100644
+index 4b39ebef..6f850d0a 100644
 --- a/src/x86_session_arena.cpp
 +++ b/src/x86_session_arena.cpp
 @@ -14,7 +14,7 @@
@@ -621,7 +621,7 @@ index 4b39ebe..6f850d0 100644
          *block = {};
          return ~0u;
 diff --git a/src/x86_state.cpp b/src/x86_state.cpp
-index 2743728..92a7b24 100644
+index 27437288..92a7b241 100644
 --- a/src/x86_state.cpp
 +++ b/src/x86_state.cpp
 @@ -9,7 +9,7 @@
@@ -643,7 +643,7 @@ index 2743728..92a7b24 100644
      if (reserved == MAP_FAILED)
          return nullptr;
 diff --git a/src/x86_threads.cpp b/src/x86_threads.cpp
-index a93e1a0..aa9d353 100644
+index 6d1cf67e..05bd8fb2 100644
 --- a/src/x86_threads.cpp
 +++ b/src/x86_threads.cpp
 @@ -14,8 +14,12 @@
@@ -687,98 +687,3 @@ index a93e1a0..aa9d353 100644
  #elif defined(__linux__)
      timespec time = {};
      clock_gettime(CLOCK_MONOTONIC, &time);
-diff --git a/tools/setup_win98.py b/tools/setup_win98.py
-index 37f3a82..4d24af5 100644
---- a/tools/setup_win98.py
-+++ b/tools/setup_win98.py
-@@ -233,6 +233,10 @@ LANGUAGES = {
-                        ("clave del producto windows", ("ret",), "product key confirmed"),
-                        ("98 ha guardado toda la", ("ret",), "start wizard finished"),
-                        ("el horario de verano", ("ret",), "date and time confirmed"))},
-+    # Only the setup without QEMU: the words of the French pages are not
-+    # collected yet, so the setup in a machine would not get past them.
-+    "FR": {"setup": win98_iso.SETUP_PROGRAMS["FR"], "locale": "L040C", "keyboard": "KEYBOARD_0000040C",
-+           "key_rejected": r"ru-legit", "dialogs": ()},
- }
- # The language of the CD being installed; _setup_iso sets it from the ISO.
- language = "EN"
-diff --git a/tools/win98_iso.py b/tools/win98_iso.py
-index c3db3d4..23b34c6 100644
---- a/tools/win98_iso.py
-+++ b/tools/win98_iso.py
-@@ -28,7 +28,7 @@ MIN_FREE_SPACE = 64 << 20
- MANIFEST = Path(__file__).with_name('win98_isos.json')
- # Recognizing the installer lets us read SETUPPP.INF and report an
- # unsupported language (e.g. Norwegian). Only a content profile can match it.
--SETUP_PROGRAMS = {'EN': 'SETUP.EXE', 'DE': 'SETUP.EXE', 'ES': 'INSTALAR.EXE', 'NO': 'INSTALL.EXE'}
-+SETUP_PROGRAMS = {'EN': 'SETUP.EXE', 'DE': 'SETUP.EXE', 'ES': 'INSTALAR.EXE', 'FR': 'INSTALL.EXE', 'NO': 'INSTALL.EXE'}
- SAFE_NAME = re.compile(r'[A-Z0-9_][A-Z0-9_.-]{0,126}\Z')
- 
- 
-diff --git a/tools/win98_isos.json b/tools/win98_isos.json
-index dad22b4..12abb32 100644
---- a/tools/win98_isos.json
-+++ b/tools/win98_isos.json
-@@ -226,6 +226,62 @@
-           "sha256": "305f5842941d0bed336638cd60eeda5a72219b5ad23e99e7b08582f73e62f8a7"
-         }
-       }
-+    },
-+    {
-+      "id": "win98se-fr-4.10.2222",
-+      "name": "Windows 98 Second Edition (compatible French Full install content)",
-+      "language": "FR",
-+      "os_version": "4,10,0,2222",
-+      "full_product_types": [
-+        "1",
-+        "9"
-+      ],
-+      "upgrade_product_types": [
-+        "2"
-+      ],
-+      "files": {
-+        "CP_1252.NLS": {
-+          "size": 9866,
-+          "sha256": "6ac031ebf6b0acb242f1791035614b691ecba93360ebb3ec2bed464379771470"
-+        },
-+        "DIBENG.DLL": {
-+          "size": 202800,
-+          "sha256": "b7c0b676cd8c9960da4c53deae8de846d1251e9534ef4e4b2f05c988306dd2bd"
-+        },
-+        "EXPLORER.EXE": {
-+          "size": 180224,
-+          "sha256": "2f55f2853d6b0d4e9deff6f722025f67b4a478ef243bedb750a5835e6d660de7"
-+        },
-+        "KERNEL32.DLL": {
-+          "size": 479232,
-+          "sha256": "95253f944fff71eb2cd2b7a69db876c78e786002c41ddbd31a2f818fb55feac0"
-+        },
-+        "LOCALE.NLS": {
-+          "size": 174996,
-+          "sha256": "6b3ad917b262fd4a098ac8830703c6f2d20364253399d4c728a2a91b7550e74d"
-+        },
-+        "MSVCRT.DLL": {
-+          "size": 266293,
-+          "sha256": "2d5670881a6d13a100e37da297f6eeb876f68b63073a28eb5d650625c60f9bf7"
-+        },
-+        "SHELL32.DLL": {
-+          "size": 1417216,
-+          "sha256": "47d7d56a173095999aebe72a2120e9255644035d3ec9a1066d751b8e24d94bb5"
-+        },
-+        "UNICODE.NLS": {
-+          "size": 34676,
-+          "sha256": "3d8d27915d9e0d7d9e5ae9fe31038239818f57a48471a933d4c5fc86d8c3492d"
-+        },
-+        "USER.EXE": {
-+          "size": 621251,
-+          "sha256": "99391ccf8a731e6acff33b73edb8f00001417d69d59bec3a13f3edfad57be019",
-+          "note": "Setup personalizes USER.EXE with the registered name NEO98. sha256 pins the original cabinet bytes."
-+        },
-+        "USER32.DLL": {
-+          "size": 69632,
-+          "sha256": "3c30af0548ef5c8c67ae6cde09bca937e6a35072ace0da3418a4647bb0704eff"
-+        }
-+      }
-     }
-   ]
- }

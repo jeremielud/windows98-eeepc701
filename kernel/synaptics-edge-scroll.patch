@@ -1,0 +1,93 @@
+--- a/sys/dev/pckbport/synaptics.c
++++ b/sys/dev/pckbport/synaptics.c
+@@ -129,6 +129,11 @@
+ static int synaptics_movement_enable = 1;
+ static int synaptics_button_region_movement = 1;
+ static bool synaptics_aux_mid_button_scroll = TRUE;
++/* Platine : the vertical scroll region (vert_scroll_percent) scrolls instead of
++ * being ignored, for pads that do not report two fingers (Eee PC 701) */
++static int synaptics_edge_scroll = 0;	/* int: the verify hook reads ints */
++static int synaptics_edge_y = -1;	/* last y in the region, -1: finger not there */
++static int synaptics_edge_rem;		/* remainder of the scaled scroll delta */
+ static int synaptics_debug = 0;
+ 
+ #define	DPRINTF(LEVEL, SC, FMT, ARGS...) do					      \
+@@ -166,6 +171,7 @@
+ static int synaptics_movement_enable_nodenum;
+ static int synaptics_button_region_movement_nodenum;
+ static int synaptics_aux_mid_button_scroll_nodenum;
++static int synaptics_edge_scroll_nodenum;
+ static int synaptics_hscroll_pct_nodenum;
+ static int synaptics_vscroll_pct_nodenum;
+ static int synaptics_button_pct_nodenum;
+@@ -1045,6 +1051,18 @@
+ 
+ 	if ((rc = sysctl_createv(clog, 0, NULL, &node,
+ 	    CTLFLAG_PERMANENT | CTLFLAG_READWRITE,
++	    CTLTYPE_INT, "edge_scroll",
++	    SYSCTL_DESCR("Finger motion in the vertical scroll region scrolls (Platine)"),
++	    pms_sysctl_synaptics_verify, 0,
++	    &synaptics_edge_scroll,
++	    0, CTL_HW, root_num, CTL_CREATE,
++	    CTL_EOL)) != 0)
++		goto err;
++
++	synaptics_edge_scroll_nodenum = node->sysctl_num;
++
++	if ((rc = sysctl_createv(clog, 0, NULL, &node,
++	    CTLFLAG_PERMANENT | CTLFLAG_READWRITE,
+ 	    CTLTYPE_INT, "horizontal_scroll_percent",
+ 	    SYSCTL_DESCR("Percent of trackpad height to reserve for scroll region"),
+ 	    pms_sysctl_synaptics_verify, 0,
+@@ -1167,6 +1185,10 @@
+ 		if (t < 0 || t > 1)
+ 			return (EINVAL);
+ 	} else
++	if (node.sysctl_num == synaptics_edge_scroll_nodenum) {
++		if (t < 0 || t > 1)
++			return (EINVAL);
++	} else
+ 	if (node.sysctl_num == synaptics_vscroll_pct_nodenum) {
+ 		if (t < 0 || t > 100)
+ 			return (EINVAL);
+@@ -1444,6 +1466,31 @@
+ 		    ((nsp.sp_y != 0) &&
+ 		    ((nsp.sp_y < synaptics_edge_bottom) ||
+ 		     (nsp.sp_y > synaptics_edge_top)))) {
++			/*
++			 * Platine: a finger in the vertical scroll region
++			 * scrolls (finger down: content down), in the units of
++			 * the two-finger scroll.
++			 */
++			if (synaptics_edge_scroll && synaptics_vscroll_pct > 0 &&
++			    nsp.sp_x > synaptics_edge_right &&
++			    nsp.sp_z > synaptics_finger_low) {
++				if (synaptics_edge_y >= 0) {
++					int pl_v = synaptics_edge_y - nsp.sp_y +
++					    synaptics_edge_rem;
++					int pl_d = pl_v / synaptics_scale_y, pl_s;
++
++					synaptics_edge_rem = pl_v % synaptics_scale_y;
++					if (pl_d != 0) {
++						pl_s = spltty();
++						wsmouse_precision_scroll(
++						    psc->sc_wsmousedev, 0, pl_d);
++						splx(pl_s);
++					}
++				} else
++					synaptics_edge_rem = 0;
++				synaptics_edge_y = nsp.sp_y;
++			} else
++				synaptics_edge_y = -1;
+ 			sc->gesture_type = 0;
+ 			sc->gesture_buttons = 0;
+ 			sc->total_packets--;
+@@ -1454,6 +1501,8 @@
+ 			return;
+ 		}
+ 
++		synaptics_edge_y = -1;	/* Platine: finger out of the scroll region */
++
+ 		nsp.sp_finger_count = pms_synaptics_get_fingers(psc,
+ 		    nsp.sp_w, nsp.sp_z);
+ 

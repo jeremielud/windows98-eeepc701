@@ -99,8 +99,78 @@ class Screen
         last.clear();
         line.resize(size_t(shown_width));
     }
+    // One row of a picture that is larger than the screen: every point is the
+    // average of what it covers, so that no line of a letter is lost.
+    void Shrink(const uint32_t *from, int w, int h, int y)
+    {
+        const int y0 = y * h * 16 / shown_height, y1 = std::min(h * 16, (y + 1) * h * 16 / shown_height);
+        for (int x = 0; x < shown_width; ++x)
+        {
+            const int x0 = x * w * 16 / shown_width, x1 = std::min(w * 16, (x + 1) * w * 16 / shown_width);
+            unsigned red = 0, green = 0, blue = 0, all = 0;
+            for (int v = y0; v < y1; v = (v | 15) + 1)
+            {
+                const unsigned high = unsigned(std::min(y1, (v | 15) + 1) - v);
+                const uint32_t *row = from + size_t(v >> 4) * w;
+                for (int u = x0; u < x1; u = (u | 15) + 1)
+                {
+                    const unsigned weight = high * unsigned(std::min(x1, (u | 15) + 1) - u);
+                    const uint32_t c = row[u >> 4];
+                    red += (c >> 16 & 255) * weight; green += (c >> 8 & 255) * weight; blue += (c & 255) * weight; all += weight;
+                }
+            }
+            line[size_t(x)] = all ? red / all << 16 | green / all << 8 | blue / all : 0;
+        }
+    }
+    void DrawNotice()
+    {
+        // 15 x 11 points each: a sun, a speaker, a silent speaker
+        static const char *const pictures[3][11] = {
+            {"       #       ", "  #    #    #  ", "   #       #   ", "     #####     ", "    #######    ", "### ####### ###", "    #######    ", "     #####     ",
+             "   #       #   ", "  #    #    #  ", "       #       "},
+            {"      #        ", "     ##   #    ", "    ###    #   ", "######  #   #  ", "######   #  #  ", "######   #  #  ", "######   #  #  ", "######  #   #  ",
+             "    ###    #   ", "     ##   #    ", "      #        "},
+            {"      #        ", "     ##        ", "    ###        ", "###### #     # ", "######  #   #  ", "######   # #   ", "######    #    ", "######   # #   ",
+             "    ### #   #  ", "     ## #    # ", "      #        "}};
+        constexpr int W = 232, H = 40;
+        uint32_t row[W];
+        const int x0 = (Width() - W) / 2, y0 = Height() - H - 36;
+        for (int y = 0; y < H; ++y)
+        {
+            for (int x = 0; x < W; ++x)
+            {
+                uint32_t c = y == 0 || x == 0 ? 0xffffff : y == H - 1 || x == W - 1 ? 0x404040 : 0xc0c0c0;
+                const int px = (x - 8) / 2, py = (y - 9) / 2;
+                if (x >= 8 && y >= 9 && px < 15 && py < 11 && pictures[notice_picture][py][px] == '#') c = 0x000080;
+                const int part = (x - 48) / 11;
+                if (x >= 48 && part < 16 && (x - 48) % 11 < 8 && y >= 11 && y < 29) c = part * 100 < notice_level * 16 ? 0x000080 : 0x808080;
+                row[x] = c;
+            }
+            Put(x0, y0 + y, row, W);
+        }
+    }
+    int notice_picture = 0, notice_level = 0;
+    long long notice_end = 0;
   public:
     unsigned long long pixels = 0, frames = 0;
+    enum { Sun, Speaker, Silent };
+    // The bar that answers a Fn key, for a second and a half.
+    void Notice(int picture, int percent)
+    {
+        if (Width() < 320 || Height() < 200) return;
+        notice_picture = picture; notice_level = std::clamp(percent, 0, 100);
+        notice_end = Milliseconds() + 1500;
+        DrawNotice();
+    }
+    // True when it has ended and the whole picture must be shown again.
+    bool NoticeEnded()
+    {
+        if (!notice_end || Milliseconds() < notice_end) return false;
+        notice_end = 0;
+        last.clear();
+        return true;
+    }
+    int Descriptor() const { return fd; }
     int Width() const { return int(info.fbi_width); }
     int Height() const { return int(info.fbi_height); }
     bool Open(int descriptor)
@@ -169,14 +239,45 @@ class Screen
         }
         if (!any) return;
         ++frames;
-        if (same_size) return;
+        if (same_size) { if (notice_end) DrawNotice(); return; }
         for (int y = first * shown_height / h; y < std::min(shown_height, end * shown_height / h + 1); ++y)
         {
-            const uint32_t *row = from + size_t(y * h / shown_height) * w;
-            for (int x = 0; x < shown_width; ++x) line[x] = row[x * w / shown_width];
+            Shrink(from, w, h, y);
             Put(left, top + y, line.data(), shown_width);
             pixels += unsigned(shown_width);
         }
+        if (notice_end) DrawNotice();
+    }
+};
+
+// The Fn keys of an Eee PC. The kernel and the BIOS change the volume, the
+// brightness and the radio themselves; asus(4), with kernel/asus-hotkeys.patch,
+// says which key it was.
+class Hotkeys
+{
+    int last = -1;
+    long long asked = 0;
+    bool there = true;
+  public:
+    // The ACPI code of a key pressed since the last call, or 0.
+    int Take()
+    {
+        const long long now = Milliseconds();
+        if (!there || now - asked < 120) return 0;
+        asked = now;
+        int event = 0;
+        size_t size = sizeof event;
+        if (sysctlbyname("hw.asus0.event", &event, &size, nullptr, 0)) { there = false; return 0; }
+        const bool first = last < 0, same = event == last;
+        last = event;
+        return first || same ? 0 : event & 0xff;
+    }
+    static int Brightness(int screen)
+    {
+        wsdisplay_param p{};
+        p.param = WSDISPLAYIO_PARAM_BRIGHTNESS;
+        if (ioctl(screen, WSDISPLAYIO_GETPARAM, &p) || p.max <= p.min) return -1;
+        return (p.curval - p.min) * 100 / (p.max - p.min);
     }
 };
 

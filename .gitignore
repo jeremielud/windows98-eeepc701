@@ -3,8 +3,7 @@
 /sysroot
 /linux/
 /essai-c/
-/build/*
-!/build/toutes.txt
+/build/
 *.iso
 *.qcow2
 *.img

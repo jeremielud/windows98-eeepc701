@@ -1315,7 +1315,7 @@ class NetbsdCpu final : public Cpu
         // into the frame of the program (pmap_exec_fixup, the emulated NX
         // of i386). What it replaced was that of the entry: far transfers
         // to another code segment happen in 16-bit programs only, which
-        // need the kernel of neo98-netbsd/noyau.
+        // need the kernel in kernel/ of windows98-eeepc701.
         if (!(f.segments[1] & 4)) f.segments[1] = f.entry[1];
         // The way through the kernel leaves only SP of a 16-bit stack.
         if (f.event == 2 && f.segments[2] == f.stack[1] && (f.segments[2] & 4) &&
@@ -1394,6 +1394,10 @@ class NetbsdCpu final : public Cpu
     void LearnGate(unsigned address)
     {
         if ((address - gate_begin) & 7) return;
+        // Callbacks of 32- and of 16-bit code return to the same entry
+        // (CallbackReturn of Neo98): the second would read the far call as
+        // one with a 16-bit address, and fault.
+        if (address == 0x7000fff0) return;
         const size_t slot = (address - gate_begin) / 8;
         if (far_gate.size() <= slot) far_gate.resize(size_t(gate_end - gate_begin) / 8 + 1);
         far_gate[slot] = true; gate_ready[address / Page] = 0;
