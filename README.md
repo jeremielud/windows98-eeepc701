@@ -34,9 +34,9 @@ right colours. That was an earlier version; **what came after it has only been t
 | Camera utility | Preview, photos (BMP), films with sound (AVI) | VM, with a test picture; no real camera |
 | Screen resolution | Changes while Windows runs, scaled to the panel, and is kept | VM |
 | Processor speed, brightness, temperature, fan, Fn keys | Written for the 701's own chips | **Not tried yet** |
-| USB stick: trial, and installation on the internal disk | The installed disk starts by itself | VM, up to the product key |
-| Installation of Windows 98 after the product key | Windows' own Setup engine, driven by Neo98 | **Not tried here yet** |
-| Paint, WordPad, Explorer | Stop with errors while the installation of Windows is incomplete, on Linux too | VM |
+| USB stick: trial, and installation on the internal disk | The installed disk starts by itself | VM |
+| Installation of Windows 98 with a product key | Windows' own Setup engine, driven by Neo98, goes to its end | VM, French OEM CD |
+| Explorer: desktop, Start menu, My Computer; Paint | Start once Windows is completely installed; before that they stop with errors | VM |
 | Network in Windows, DOS programs, 3D, saved states | | Not tried |
 
 There is no sandbox: a Windows program runs inside an ordinary NetBSD process with your rights. Only run programs you trust.
@@ -91,14 +91,14 @@ On a NetBSD 11.1/i386 of your own, unpack a release as root and run `sh win98/in
 sets `machdep.user_ldt=1`, now and in `/etc/sysctl.conf`, so that users other than root may have the segments Windows needs.
 `sh win98/install.sh remove` removes them. You also need:
 
-- A kernel with `options USER_LDT`. For 16-bit programs with several code segments, the Fn keys, the brightness and the edge of the
+- A kernel with `options USER_LDT`. For the installation of Windows, 16-bit programs with several code segments, the Fn keys, the brightness and the edge of the
   touchpad, take the kernel in `kernel/` (`kernel/build.sh` compiles it on Linux).
 - A console with a frame buffer of 16 or 32 bits per pixel. The Intel driver gives one on the 701. Without a graphics
   driver, put `vesa 800x600x32` before `boot` in `/boot.cfg`.
 - Drive C: of a Windows 98 installed with Neo98, in `~/win98/C` (or the folder named in `WIN98_C`).
 
 ```sh
-win98                               # Program Manager
+win98                               # the desktop; Program Manager while Windows is not completely installed
 win98 notepad                       # C:\WINDOWS\NOTEPAD.EXE
 win98 'C:\GAMES\GAME.EXE'           # any program
 ```
@@ -151,7 +151,7 @@ console/package.sh          # build/win98-netbsd-i386.tgz
 ## Next steps
 
 1. Everything marked as not tried, on the real Eee PC 701, and its speed.
-2. A complete Windows installation, then Paint, WordPad and Explorer again.
+2. More programs on the completely installed Windows, and CDs in other languages.
 
 ## License and credits
 

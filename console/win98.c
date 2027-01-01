@@ -137,7 +137,10 @@ run(int argc, char **argv, int screen, int keyboard, int mouse)
 		err(REFUSED, "drive C: of Windows 98, %s (WIN98_C names another folder)", drive);
 
 	/* notepad -> C:\WINDOWS\NOTEPAD.EXE; a whole path stays as it is */
-	snprintf(program, sizeof program, "C:\\WINDOWS\\PROGMAN.EXE");
+	/* a finished installation has IO.SYS, and its desktop; before that, Explorer fails */
+	snprintf(path, sizeof path, "%s/IO.SYS", drive);
+	snprintf(program, sizeof program, "C:\\WINDOWS\\%s",
+	    access(path, F_OK) == 0 ? "EXPLORER.EXE" : "PROGMAN.EXE");
 	if (argc > 1 && argv[1][0] != '-') {
 		char *p;
 

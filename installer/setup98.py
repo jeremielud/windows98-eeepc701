@@ -43,6 +43,9 @@ def main():
         setup_win98.INSTALL_SPACE = 1300 << 20
         if not list(work.glob('direct-*/seeded')): direct_setup.install(iso, work / 'none', work, 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA', record, True)
         if not list(work.glob('direct-*/seeded')): sys.exit('not prepared')
+        # Neo98 only notes it when Windows' own code stops; without these first sections the rest cannot succeed.
+        log = next(work.glob('direct-*/install.log'))
+        if b'protection fault' in log.read_bytes(): sys.exit(f'Windows\' Setup stopped with a fault, see {log}')
         note.write_text(json.dumps(record)); (work / 'product').write_text(f"{record['product_type']}\n")
         (work / 'language').write_text(setup_win98.iso_language(record).lower() + '\n')
         return 0

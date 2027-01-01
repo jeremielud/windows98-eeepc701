@@ -5,8 +5,20 @@
 #include "common.h"
 API(W) GlobalAddAtomA(const char *); API(H) GlobalAlloc(U, U); API(void *) GlobalLock(H); API(I) GlobalUnlock(H);
 API(I) PostMessageA(H, U, U, I); API(I) SendMessageTimeoutA(H, U, U, I, U, U, U *);
+API(I) IsWindowVisible(H); API(H) GetMenu(H); API(I) KillTimer(H, U);
 static H shell;
-static I step;
+static I step, turns;
+static void ask(void);
+// At the first start of a complete Windows, other programs (GRPCONV.EXE) take the same commands while the shell
+// is not there yet, and what they make is lost. So wait for the taskbar, or for Program Manager with its menu:
+// the desktop of Explorer has the same class, without one.
+static I shell_ready(void)
+{
+    H bar = FindWindowA("Shell_TrayWnd", 0), manager;
+    if (bar) return IsWindowVisible(bar);
+    manager = FindWindowA("Progman", 0);
+    return manager && GetMenu(manager);
+}
 static void finish(I done)
 {
     U n;
@@ -30,18 +42,22 @@ static I __stdcall procedure(H w, U message, U wp, I lp)
         else if (step == 2) finish((lp & 0x8000) != 0 || lp > 0xffff || lp < 0);
         return 0;
     }
-    if (message == 0x113) finish(0);
+    if (message == 0x113)
+    {
+        if (wp == 2 || ++turns > 1800) finish(0); // no answer in 15 s; no shell in an hour
+        if (!step && shell_ready()) ask();
+        return 0;
+    }
     return DefWindowProcA(w, message, wp, lp);
 }
-void start(void)
+static void ask(void)
 {
     U unused;
-    choose_language();
-    main_window("EeeMenu98", "Eee PC", procedure, 10, 10);
-    SetTimer(window, 1, 15000, 0);
     const U atoms = GlobalAddAtomA("Progman") | (U)GlobalAddAtomA("Progman") << 16;
     SendMessageTimeoutA((H)0xffff, 0x3e0, (U)window, (I)atoms, 2, 2000, &unused);
-    if (!shell) finish(0);
+    if (!shell) return; // again at the next turn
+    KillTimer(window, 1);
+    SetTimer(window, 2, 15000, 0);
     H block = GlobalAlloc(0x2002, 700); // movable, DDE share
     char *p = GlobalLock(block);
     p = add(p, "[CreateGroup(Eee PC)]");
@@ -51,5 +67,11 @@ void start(void)
     GlobalUnlock(block);
     step = 2;
     PostMessageA(shell, 0x3e8, (U)window, (I)block); // WM_DDE_EXECUTE
+}
+void start(void)
+{
+    choose_language();
+    main_window("EeeMenu98", "Eee PC", procedure, 10, 10);
+    SetTimer(window, 1, 2000, 0);
     run();
 }
