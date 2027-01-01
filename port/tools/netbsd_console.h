@@ -119,6 +119,9 @@ class Screen
         void *at = mmap(nullptr, size_t(info.fbi_fbsize), PROT_READ | PROT_WRITE, MAP_SHARED, fd, off_t(info.fbi_fboffset));
         if (at == MAP_FAILED) { fprintf(stderr, "Neo98: frame buffer: %s\n", strerror(errno)); Close(); return false; }
         memory = static_cast<unsigned char *>(at);
+        const auto &m = info.fbi_subtype.fbi_rgbmasks;
+        fprintf(stderr, "NEO98 CONSOLE pixels bits=%u stride=%u red=%u@%u green=%u@%u blue=%u@%u\n", info.fbi_bitsperpixel, info.fbi_stride,
+                m.red_size, m.red_offset, m.green_size, m.green_offset, m.blue_size, m.blue_offset);
         return true;
     }
     void Close()

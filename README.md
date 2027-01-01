@@ -16,8 +16,9 @@ NetBSD/i386, and a front end that works directly on the NetBSD console. It needs
 
 ## Status
 
-**Work in progress. It has not run on a real Eee PC 701 yet.** Everything below was checked in a NetBSD 11.1/i386 virtual
-machine with 512 MB and one processor. The speed on the 701 is unknown.
+**Work in progress. It runs on a real Eee PC 701**, started from a USB stick: Program Manager fills the 800×480 screen, in the
+right colours. The speed has not been measured there yet. Everything in the table was checked in a NetBSD 11.1/i386 virtual
+machine with 512 MB and one processor.
 
 | | |
 | --- | --- |
@@ -40,7 +41,7 @@ There is no sandbox: a Windows program runs inside an ordinary NetBSD process wi
 - Your own Windows 98 Second Edition CD and its product key. **This repository contains no Microsoft file and no key.**
 - NetBSD 11.1/i386, with a kernel that has `options USER_LDT`. `GENERIC` has it. For 16-bit programs with several code
   segments, the kernel also needs the patch in `noyau/segments-utilisateur.patch`.
-- A console with a frame buffer of 16 or 32 bits per pixel. The Intel driver should give one on the 701. Without a graphics
+- A console with a frame buffer of 16 or 32 bits per pixel. The Intel driver gives one on the 701. Without a graphics
   driver, put `vesa 800x600x32` before `boot` in `/boot.cfg`.
 
 ## Building
@@ -79,6 +80,8 @@ win98 'C:\GAMES\GAME.EXE'           # any program
 - Closing the last program brings you back to the text console.
 - **Ctrl+Alt+Backspace** asks every program to close. Pressed again two to ten seconds later, it ends Windows.
 - `NEO98_POINTER_SPEED`, from 1 to 5, sets the speed of the pointer. The default is 3.
+- The Intel driver shows the console of the 701 much too light. `win98` corrects this there by itself. `win98 -g 1.3` makes the
+  picture lighter than the usual 1.5, `win98 -g 1.8` darker.
 - Messages go to `~/win98.log`.
 
 `win98` is setuid root because only root may open the console's keyboard and mouse. It opens them, gives up root for good,
@@ -105,7 +108,7 @@ and only then starts Windows. It refuses to run from a network login, and it bri
 
 ## Next steps
 
-1. First run on a real Eee PC 701, and speed measurements.
+1. Speed measurements on the real Eee PC 701.
 2. A complete Windows installation, then Paint, WordPad and Explorer again.
 
 ## License and credits

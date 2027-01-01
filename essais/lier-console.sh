@@ -7,5 +7,5 @@ L=$(for s in $(cat "$D/build/toutes.txt"); do b=$(basename $s); case $b in host_
 llvm-strip-19 -o "$D/build/neo98-console" "$D/build/neo98-console.g"
 R=${SYSROOT:-$D/sysroot}
 clang-19 --target=i486-unknown-netbsdelf --sysroot="$R" -B"$R/usr/lib" -L"$R/usr/lib" -fuse-ld=lld-19 -march=pentium-m -std=gnu99 -O2 -Wall -Wextra -s \
- -o "$D/build/win98" "$D/console/win98.c" -li386 -lgcc -lc || exit 1
+ -o "$D/build/win98" "$D/console/win98.c" -li386 -lm -lgcc -lc || exit 1
 ls -la "$D/build/neo98-console" "$D/build/win98"

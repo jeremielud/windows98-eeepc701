@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * win98 [program] [options of neo98-console]: Windows 98 on the console.
+ * win98 [-g gamma] [program] [options of neo98-console]: Windows 98 on the
+ * console. -g sets the colours of the screen: 1 as the driver has them, more
+ * is darker. "win98 -g 1.3 -" sets them and does nothing else.
  *
  * Installed setuid root, because only root may open the keyboard and the
  * mouse of the console. It opens them, gives up root for good in the child
@@ -24,6 +26,8 @@
 #include <string.h>
 #include <ctype.h>
 #include <unistd.h>
+
+#include "gamma.h"
 
 #ifndef ENGINE
 #define ENGINE "/usr/local/libexec/neo98-console"
@@ -149,7 +153,9 @@ run(int argc, char **argv, int screen, int keyboard, int mouse)
 int
 main(int argc, char **argv)
 {
-	int screen, keyboard, mouse, status = 0, mode = WSDISPLAYIO_MODE_EMUL;
+	int screen, keyboard, mouse, status = 0, asked = 0, mode = WSDISPLAYIO_MODE_EMUL;
+	double gamma = gamma_default();
+	char *end;
 	pid_t pid;
 
 	/* 0, 1 and 2 must be taken, or a device would get one of them */
@@ -157,7 +163,18 @@ main(int argc, char **argv)
 		;
 	if (screen != -1)
 		close(screen);
+	if (argc > 1 && strcmp(argv[1], "-g") == 0) {
+		if (argc < 3 || (gamma = strtod(argv[2], &end)) < 0.3 || gamma > 4 || *end != '\0')
+			errx(1, "-g takes a number from 0.3 to 4");
+		asked = 1;
+		argc -= 2;
+		argv += 2;
+	}
 	screen = open_screen();
+	if (gamma > 0 && gamma_set(gamma) == -1)
+		warn("the colours of the screen could not be set");
+	if (asked && argc > 1 && strcmp(argv[1], "-") == 0)
+		return 0;
 	keyboard = open_events("/dev/wskbd");
 	mouse = open_events("/dev/wsmouse");
 
