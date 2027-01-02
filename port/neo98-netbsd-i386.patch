@@ -25,7 +25,7 @@ index cf3a642b..f7b56595 100644
      asm volatile("mrs %0, fpcr" : "=r"(callee.words[22]));
      asm volatile("mrs %0, fpsr" : "=r"(callee.words[23]));
 diff --git a/src/gdi.cpp b/src/gdi.cpp
-index 986e7742..899afefb 100644
+index ad344758..438cddd7 100644
 --- a/src/gdi.cpp
 +++ b/src/gdi.cpp
 @@ -3,7 +3,7 @@
@@ -70,7 +70,7 @@ index 986e7742..899afefb 100644
      b->bitmap=bitmap;return true;
  }
  bool ResizeSurfaceDC(HDC handle,const DibEng::Bitmap &bitmap,const unsigned *colors,unsigned count)
-@@ -2553,8 +2553,8 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
+@@ -2566,8 +2566,8 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
      // surface. A copy from one into the other converts like one between two
      // depths; copied as they are, the words of teal showed bright green.
      const bool other_layout=src&&src->depth==16&&dest.depth==16&&
@@ -81,7 +81,7 @@ index 986e7742..899afefb 100644
      if(src&&(src->depth!=dest.depth||other_layout)&&(source_object->dib||
         (Find(d->current.bitmap,BitmapObject)->dib&&
          (src->depth>8||(src->depth==1&&dest.depth<=8))))){
-@@ -2568,7 +2568,7 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
+@@ -2581,7 +2581,7 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
          // Direct-colour targets instead use ConvertDepth below: a mono DDB
          // has no DIB palette, so its bits must expand through the DC colours.
          const unsigned key=Pixel(s->current.text_mode.background); // back to COLORREF
@@ -90,7 +90,7 @@ index 986e7742..899afefb 100644
          return BlitDib(*d,source_object->dib?source_object->dib->format:plain,*src,area,sx,sy,rop,dest.depth==1?&key:nullptr,
                         nullptr,source_section);
      }
-@@ -2587,8 +2587,8 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
+@@ -2600,8 +2600,8 @@ bool BitBlt(HDC target, int x, int y, int w, int h, HDC source, int sx, int sy,
      if (src && src->depth != dest.depth)
      {
          const auto *destination_object = Find(d->current.bitmap, BitmapObject);
@@ -102,7 +102,7 @@ index 986e7742..899afefb 100644
                            dest.depth == 1 ? &s->current.text_mode.background : nullptr))
          { delete[] converted; return false; }
 diff --git a/src/gdi.h b/src/gdi.h
-index 81180b6f..376c255b 100644
+index 47dba38b..bf738308 100644
 --- a/src/gdi.h
 +++ b/src/gdi.h
 @@ -1,5 +1,6 @@
@@ -161,7 +161,7 @@ index 98da964b..96ef44bf 100644
      return true;
  }
 diff --git a/src/gdi_dib_api.inc b/src/gdi_dib_api.inc
-index 7a427e61..0c552745 100644
+index 864c546f..417d324a 100644
 --- a/src/gdi_dib_api.inc
 +++ b/src/gdi_dib_api.inc
 @@ -71,7 +71,7 @@ struct DibRecord {
@@ -217,7 +217,7 @@ index 7a427e61..0c552745 100644
        if (source.depth <= 8) {
          source.Write32(0x128, 0);
          source.Write32(0x12c, 0xffffff);
-@@ -1183,7 +1184,7 @@ unsigned DrawDib(BitmapIO &io, unsigned dc, int x, int y, int dw, int dh,
+@@ -1185,7 +1186,7 @@ unsigned DrawDib(BitmapIO &io, unsigned dc, int x, int y, int dw, int dh,
      // with SRCCOPY; everything else goes through the source's own format
      // and the converting blit.
      const bool direct=!format.rle&&rop==SRCCOPY&&source.depth==target.depth&&
@@ -352,7 +352,7 @@ index 76e663bb..69687bde 100644
  
  struct Shared
 diff --git a/src/user.cpp b/src/user.cpp
-index 3242f2ae..c36827f9 100644
+index d2297241..f050998a 100644
 --- a/src/user.cpp
 +++ b/src/user.cpp
 @@ -45,6 +45,7 @@
@@ -364,10 +364,10 @@ index 3242f2ae..c36827f9 100644
  namespace User {
  bool PopupRouteInput(const InputPacket&);void PaintPopupMenus();void ResetPopupMenus();void PopupWindowDestroyed(HWND);
 diff --git a/src/user.h b/src/user.h
-index 76873b0c..247473f4 100644
+index 0fd5545e..d000fb2e 100644
 --- a/src/user.h
 +++ b/src/user.h
-@@ -912,6 +912,7 @@ void PixelsSize(int &width, int &height);
+@@ -915,6 +915,7 @@ void PixelsSize(int &width, int &height);
  using ScreenAllocate = bool (*)(void *, unsigned bytes, unsigned &guest, unsigned char *&host);
  using ScreenRelease = void (*)(void *, unsigned guest, unsigned char *host);
  void SetScreenLeaseProvider(void *, ScreenAllocate, ScreenRelease);
@@ -376,10 +376,10 @@ index 76873b0c..247473f4 100644
  bool SetVgaScreenMode(int width, int height);
  void ScreenMode(int &width, int &height, int &depth);
 diff --git a/src/user_cursor.inc b/src/user_cursor.inc
-index 347ae321..86b8f230 100644
+index edb8540f..988c6db4 100644
 --- a/src/user_cursor.inc
 +++ b/src/user_cursor.inc
-@@ -388,6 +388,12 @@ void MovePointer()
+@@ -397,6 +397,12 @@ void MovePointer()
          for (int row = top; row < bottom; ++row)
              memcpy(published_frame + (row * published_width + left) * 4, framebuffer + (row * published_width + left) * 4,
                     unsigned(right - left) * 4);
@@ -392,7 +392,7 @@ index 347ae321..86b8f230 100644
      };
      for (unsigned i = 0; i < trail_drawn_count; ++i) restore(trail_drawn[i].x, trail_drawn[i].y);
      trail_drawn_count = 0;
-@@ -400,11 +406,13 @@ void MovePointer()
+@@ -409,11 +415,13 @@ void MovePointer()
      {
          const auto &image = trail[i];
          if (!image.context || !cursor_draw(image.context, published_dc, image.x, image.y, image.shape)) continue;
@@ -421,7 +421,7 @@ index 7ee7e814..e2fd7849 100644
  }
  unsigned Shown(unsigned index,unsigned colour)
 diff --git a/src/user_screen.inc b/src/user_screen.inc
-index 4f3fed18..82c4c8e3 100644
+index e703d411..e2670bcf 100644
 --- a/src/user_screen.inc
 +++ b/src/user_screen.inc
 @@ -56,6 +56,8 @@ void ResizePublished(int width, int height)
@@ -433,7 +433,7 @@ index 4f3fed18..82c4c8e3 100644
      if (published_dc) Gdi::ResizeSurfaceDC(published_dc, {published_frame, width, height, width * 4, 32}, nullptr, 0);
      ResetPointerOverlay();
      ++frame_serial;
-@@ -618,8 +620,14 @@ void PublishScreenBytes()
+@@ -619,8 +621,14 @@ void PublishScreenBytes()
      if (PublishedDirect(screen_surface.width, screen_surface.height, screen_surface.depth) &&
          stride == screen_surface.stride)
      {
@@ -450,7 +450,7 @@ index 4f3fed18..82c4c8e3 100644
          // The copy took the pointer with it, as below. A caller that is not
          // Render (ScreenChanged after a DirectDraw blit to the primary
          // surface, ScanoutScreen) once left the frame without it until the
-@@ -630,8 +638,22 @@ void PublishScreenBytes()
+@@ -631,8 +639,22 @@ void PublishScreenBytes()
          return;
      }
      const Modes::Surface source = ShownSurface();
@@ -475,7 +475,7 @@ index 4f3fed18..82c4c8e3 100644
      // The new image has no pointer overlay. Draw the pointer again from the
      // mode surface; MovePointer therefore remains idempotent in application
      // modes. Desktop modes other than 800x600x32 use the same overlay path.
-@@ -704,6 +726,8 @@ void PublishModeRect(int left, int top, int right, int bottom, const unsigned ch
+@@ -705,6 +727,8 @@ void PublishModeRect(int left, int top, int right, int bottom, const unsigned ch
      const int pw = published_width, ph = published_height;
      span(left, right, w, pw, x0, x1);
      span(top, bottom, h, ph, y0, y1);
@@ -484,7 +484,7 @@ index 4f3fed18..82c4c8e3 100644
      for (int y = y0; y < y1; ++y)
      {
          const int sy = int((long long)y * h / ph);
-@@ -783,6 +807,7 @@ const unsigned char *PresentationPixels()
+@@ -798,6 +822,7 @@ const unsigned char *PresentationPixels()
          PublishedDirect(screen_surface.width, screen_surface.height, screen_surface.depth))
      {
          const auto *bits = ScanoutBits();
@@ -492,7 +492,7 @@ index 4f3fed18..82c4c8e3 100644
          if (host_scanout_view)
              if (const auto *view = host_scanout_view(bits, published_width, published_height)) return view;
          const int stride = scanout_bits ? scanout_stride : screen_surface.stride;
-@@ -861,6 +886,9 @@ void SetScreenLeaseProvider(void *context, ScreenAllocate allocate, ScreenReleas
+@@ -876,6 +901,9 @@ void SetScreenLeaseProvider(void *context, ScreenAllocate allocate, ScreenReleas
              dirty = true;
      }
  }
@@ -786,7 +786,7 @@ index 09ca34fb..7eb7d6c7 100644
          {
              block = LinuxSharedMemory::Allocate(Application::CriticalChunkBytes);
 diff --git a/src/x86_ddhal.cpp b/src/x86_ddhal.cpp
-index 8c17731e..e7406005 100644
+index e60c35b8..20703b67 100644
 --- a/src/x86_ddhal.cpp
 +++ b/src/x86_ddhal.cpp
 @@ -25,6 +25,7 @@
@@ -797,7 +797,7 @@ index 8c17731e..e7406005 100644
  #include "win98_ddhal.h"
  #include "direct3d_state.h"
  #include "win98_ddraw_driver.h"
-@@ -125,6 +126,7 @@ void DisplayFormat(int depth, Format &f)
+@@ -126,6 +127,7 @@ void DisplayFormat(int depth, Format &f)
  {
      f = {H::PixelFormat::RGB, unsigned(depth), 0, 0, 0, 0};
      if (depth == 8) f.flags |= H::PixelFormat::Indexed8;
